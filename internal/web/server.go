@@ -53,6 +53,11 @@ type Config struct {
 	DryRun     bool
 	Version    string
 
+	// ManageNginx lets the panel fix up this machine's Nginx when it starts
+	// (adding the catch-all server). Only "skiff serve" sets it, so tests and
+	// tools never touch the Nginx of the machine they happen to run on.
+	ManageNginx bool
+
 	ACMEServer   string // optional ACME directory URL (e.g. Let's Encrypt staging)
 	ACMEInsecure bool   // skip TLS verification of ACMEServer (local test servers only)
 
@@ -152,7 +157,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	// Servers set up before the catch-all existed get it, so a site's domain
 	// opened over HTTPS before it has a certificate can't land on the panel.
-	if !s.cfg.DryRun && laravel.NeedsCatchAll() {
+	if s.cfg.ManageNginx && !s.cfg.DryRun && laravel.NeedsCatchAll() {
 		if _, err := s.runner.Enqueue(nil, "nginx-catch-all", "Turn away unknown domains",
 			func(ctx context.Context, log io.Writer) error {
 				return s.deployer.EnsureCatchAll(ctx, log)
