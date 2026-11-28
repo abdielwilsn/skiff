@@ -179,7 +179,14 @@ func New(cfg Config) (*Server, error) {
 func (s *Server) routes() {
 	m := http.NewServeMux()
 	static, _ := fs.Sub(assets, "static")
-	m.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
+	// The asset URLs carry the version (?v=), so an update loads the new
+	// script even through a CDN; no-cache makes browsers and proxies check
+	// back rather than keep an old copy.
+	files := http.StripPrefix("/static/", http.FileServer(http.FS(static)))
+	m.Handle("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		files.ServeHTTP(w, r)
+	}))
 
 	m.HandleFunc("GET /setup", s.setupPage)
 	m.HandleFunc("POST /setup", s.setupSubmit)

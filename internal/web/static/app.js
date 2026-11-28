@@ -57,47 +57,82 @@
     };
     var showErr = function (msg) { errBox.textContent = msg; errBox.hidden = false; };
     var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    var uploading = false;
+    window.addEventListener("beforeunload", function (e) {
+      if (uploading) { e.preventDefault(); e.returnValue = ""; }
+    });
+    // postChunk sends one piece with XMLHttpRequest, which (unlike fetch)
+    // reports upload progress. A connection that sends nothing for a minute
+    // is given up on, so a stalled upload is retried instead of hanging.
+    // Resolves to {status, j} or null when the request didn't get through.
+    var postChunk = function (url, blob, onProgress) {
+      return new Promise(function (resolve) {
+        var x = new XMLHttpRequest(), last = Date.now();
+        var stall = setInterval(function () { if (Date.now() - last > 60000) x.abort(); }, 5000);
+        var end = function (v) { clearInterval(stall); resolve(v); };
+        x.open("POST", url);
+        x.setRequestHeader("X-CSRF-Token", imp.dataset.csrf);
+        x.setRequestHeader("Content-Type", "application/octet-stream");
+        x.upload.onprogress = function (e) { last = Date.now(); onProgress(e.loaded); };
+        x.upload.onload = function () { last = Date.now(); };
+        x.onload = function () {
+          var j = {};
+          try { j = JSON.parse(x.responseText); } catch (e) { /* not JSON: an error page */ }
+          end({ status: x.status, j: j });
+        };
+        x.onerror = x.onabort = function () { end(null); };
+        x.send(blob);
+      });
+    };
     var send = async function (f) {
       var CHUNK = 3 * 1024 * 1024, id = "", off = 0;
+      var show = function (sent) {
+        bar.style.width = Math.max(1, 100 * sent / f.size).toFixed(1) + "%";
+        status.textContent = "Uploading " + f.name + ": " + fmt(sent) + " of " + fmt(f.size) +
+          " (" + Math.floor(100 * sent / f.size) + "%). Keep this page open.";
+      };
       progress.hidden = false;
+      show(0);
       while (off < f.size) {
         var url = "/backups/import/upload?offset=" + off + (id ? "&id=" + id : "&total=" + f.size);
         var res = null;
         for (var attempt = 0; attempt < 4 && !res; attempt++) {
-          if (attempt) { status.textContent = "Connection hiccup; retrying…"; await sleep(2000 * attempt); }
-          try {
-            res = await fetch(url, {
-              method: "POST", credentials: "same-origin", body: f.slice(off, off + CHUNK),
-              headers: { "X-CSRF-Token": imp.dataset.csrf, "Content-Type": "application/octet-stream" }
-            });
-          } catch (e) { res = null; }
+          if (attempt) {
+            status.textContent = "The connection dropped; retrying (" + attempt + " of 3)…";
+            await sleep(2000 * attempt);
+          }
+          var base = off;
+          res = await postChunk(url, f.slice(off, off + CHUNK), function (n) { show(base + n); });
         }
-        if (!res) throw new Error("The upload failed: the server can't be reached.");
-        var j = await res.json().catch(function () { return {}; });
-        if (!res.ok || !j.id) throw new Error(j.error || "The upload failed (HTTP " + res.status + "). Reload the page and try again.");
-        id = j.id; off = j.size;
-        bar.style.width = (100 * off / f.size).toFixed(1) + "%";
-        status.textContent = "Uploaded " + fmt(off) + " of " + fmt(f.size);
+        if (!res) throw new Error("The upload stopped: the server couldn't be reached for a while. Check your connection and try again, or copy the file to the server instead (the second option above).");
+        if (res.status < 200 || res.status >= 300 || !res.j.id) {
+          throw new Error(res.j.error || "The upload failed (HTTP " + res.status + "). Reload the page and try again.");
+        }
+        id = res.j.id; off = res.j.size;
+        show(off);
       }
       return id;
     };
     imp.addEventListener("submit", function (e) {
       if (e.defaultPrevented) return;
       errBox.hidden = true;
-      var from = imp.querySelector('input[name="from"]:checked').value;
-      if (from !== "upload" || uploadField.value) return;
+      var from = imp.querySelector('input[name="from"]:checked');
+      if (!from || from.value !== "upload" || uploadField.value) return;
       e.preventDefault();
       var f = fileInput.files[0];
       if (!f) { showErr("Choose a file to upload."); return; }
       if (f.size === 0) { showErr("That file is empty."); return; }
       var btn = imp.querySelector("button");
       btn.disabled = true;
+      uploading = true;
       send(f).then(function (id) {
+        uploading = false;
         uploadField.value = id;
         status.textContent = "Uploaded. Starting the import…";
         fileInput.disabled = true; // the file is on the server now; don't send it again
         imp.submit();
       }).catch(function (err) {
+        uploading = false;
         btn.disabled = false;
         progress.hidden = true;
         showErr(err.message);

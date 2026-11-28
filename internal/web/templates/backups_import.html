@@ -73,6 +73,7 @@
 
     <div class="actions">
       <button class="btn primary" {{if $d.Busy}}disabled title="A backup or restore is running"{{end}}>{{template "i-upload"}} Import</button>
+      {{if $d.Busy}}<span class="hint">A backup is running. Reload this page when it's finished to import (see <a href="/backups">Backups</a>).</span>{{end}}
     </div>
   </div>
 </form>

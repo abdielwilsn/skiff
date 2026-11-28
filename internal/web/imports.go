@@ -205,6 +205,11 @@ func (s *Server) startImport(w http.ResponseWriter, r *http.Request, _ store.Ses
 		file, upload = uploadPath(id), true
 	} else if name := r.FormValue("file"); laravel.ValidImportName(name) && !strings.HasPrefix(name, uploadPrefix) {
 		file = filepath.Join(laravel.ImportRoot, name)
+	} else if r.FormValue("from") == "upload" {
+		// The page's script uploads the file before submitting; without it
+		// (an old copy cached from before an update, say) nothing was sent.
+		back("The file wasn't uploaded. Reload this page (Ctrl+Shift+R, or Cmd+Shift+R on a Mac), choose the file again and press Import.")
+		return
 	} else {
 		back("Choose a file to upload or one on the server.")
 		return

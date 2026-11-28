@@ -6,8 +6,8 @@
 <meta name="color-scheme" content="light dark">
 <title>{{.Title}} · Skiff</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/app.css">
-<script src="/static/app.js" defer></script>
+<link rel="stylesheet" href="/static/app.css?v={{.Version}}">
+<script src="/static/app.js?v={{.Version}}" defer></script>
 </head>
 <body class="{{if .User}}has-shell{{end}}">
 {{if .User}}

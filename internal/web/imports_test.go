@@ -159,3 +159,45 @@ func sitePostForm(s *Server, h handler, form url.Values) *httptest.ResponseRecor
 	h(w, r, store.Session{Username: "admin"})
 	return w
 }
+
+// A form that arrives without its upload (the browser ran an old copy of the
+// page's script) says how to fix it, and nothing is imported.
+func TestImportWithoutUploadExplains(t *testing.T) {
+	useImportRoot(t)
+	s, f := newFakeServer(t)
+	laravelSiteWithDatabases(t, s)
+	form := url.Values{"source": {"mysql:app_example_com"}, "from": {"upload"}, "upload": {""}, "confirm": {"1"}}
+	w := sitePostForm(s, s.startImport, form)
+	var flash string
+	for _, c := range w.Result().Cookies() {
+		if v, err := url.QueryUnescape(c.Value); err == nil && strings.Contains(v, "Reload this page") {
+			flash = v
+		}
+	}
+	if flash == "" {
+		t.Errorf("no reload hint; cookies: %v", w.Result().Cookies())
+	}
+	if f.ran("Preparing") != 0 {
+		t.Error("imported without a file")
+	}
+}
+
+// The panel's script and styles are fetched again after an update: their
+// URLs carry the version and they're served no-cache.
+func TestStaticAssetsNotCachedAcrossVersions(t *testing.T) {
+	s, _ := newFakeServer(t)
+	r := httptest.NewRequest(http.MethodGet, "/static/app.js?v=x", nil)
+	r.RemoteAddr = "127.0.0.1:5000"
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("app.js: %d, Cache-Control %q", w.Code, w.Header().Get("Cache-Control"))
+	}
+	r = httptest.NewRequest(http.MethodGet, "/setup", nil)
+	r.RemoteAddr = "127.0.0.1:5000"
+	w = httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if !strings.Contains(w.Body.String(), `/static/app.js?v=`) {
+		t.Errorf("the page links app.js without a version (HTTP %d)", w.Code)
+	}
+}
