@@ -150,6 +150,16 @@ func New(cfg Config) (*Server, error) {
 	if err := s.loadProxySecret(); err != nil {
 		return nil, err
 	}
+	// Servers set up before the catch-all existed get it, so a site's domain
+	// opened over HTTPS before it has a certificate can't land on the panel.
+	if !s.cfg.DryRun && laravel.NeedsCatchAll() {
+		if _, err := s.runner.Enqueue(nil, "nginx-catch-all", "Turn away unknown domains",
+			func(ctx context.Context, log io.Writer) error {
+				return s.deployer.EnsureCatchAll(ctx, log)
+			}, nil); err != nil {
+			slog.Error("queue nginx catch-all", "err", err)
+		}
+	}
 	// Sites still on an untouched older default deploy script get the current one.
 	if n, err := s.st.UpgradeDeployScripts(laravel.PreviousDefaultDeployScripts, laravel.DefaultDeployScript); err != nil {
 		slog.Error("upgrade deploy scripts", "err", err)

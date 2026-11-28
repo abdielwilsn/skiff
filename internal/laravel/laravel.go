@@ -198,7 +198,13 @@ func provisionScript(php string) string {
 // Provision installs and configures everything Laravel sites need, with the
 // default PHP version. It is idempotent, so it is safe to run again.
 func (d *Deployer) Provision(ctx context.Context, w io.Writer) error {
-	return d.run(ctx, w, provisionScript(DefaultPHP), executor.Options{})
+	err := d.run(ctx, w, provisionScript(DefaultPHP), executor.Options{})
+	// Nginx is installed early on, so the catch-all goes in even when a later
+	// step fails (it skips itself if Nginx isn't there).
+	if cerr := d.EnsureCatchAll(ctx, w); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // ---- sites -----------------------------------------------------------------
