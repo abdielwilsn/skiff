@@ -104,12 +104,24 @@ else
     apt_update
     if ! php_available "$PHP"; then
         if sury_configured; then
-            echo "PHP ${PHP} isn't available from Ubuntu or packages.sury.org for this release." >&2
+            if [ -n "$APT_LISTS_STALE" ]; then
+                echo "PHP ${PHP} can't be found because the package lists couldn't be refreshed (see above). Try again in a few minutes." >&2
+            else
+                echo "PHP ${PHP} isn't available from Ubuntu or packages.sury.org for this release." >&2
+            fi
             exit 1
         fi
         echo "PHP ${PHP} isn't in Ubuntu's repositories; adding packages.sury.org/php"
         add_sury || exit 1
         apt_update
+        if ! php_available "$PHP"; then
+            if [ -n "$APT_LISTS_STALE" ]; then
+                echo "packages.sury.org was added, but its package list couldn't be downloaded (see above). Try again in a few minutes." >&2
+            else
+                echo "PHP ${PHP} isn't available from Ubuntu or packages.sury.org for this release." >&2
+            fi
+            exit 1
+        fi
     fi
     apt_install $PHP_PKGS
 fi

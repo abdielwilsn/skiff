@@ -94,8 +94,28 @@ fi
 # Label, as ppa:ondrej/php did when it was marked deprecated: apt otherwise
 # refuses to update until someone confirms it by hand. A changed origin,
 # suite or codename still stops it.
+#
+# A repository caught mid-sync ("File has unexpected size ... Mirror sync in
+# progress?", common on packages.sury.org's CDN) fails the update even though
+# nothing is wrong for long, so it's retried. If it still fails, apt keeps the
+# lists it already had and the install carries on with those: the package may
+# well come from another repository. APT_LISTS_STALE tells later steps why a
+# package might be missing.
+APT_LISTS_STALE=
 apt_update() {
-    apt-get update -q -o Acquire::AllowReleaseInfoChange::Label=true
+    local i
+    for i in 1 2 3; do
+        apt-get update -q -o Acquire::AllowReleaseInfoChange::Label=true && { APT_LISTS_STALE=; return 0; }
+        echo "A package repository didn't update (it may be mid-sync); retrying in $((i * 20)) seconds ($i/3)"
+        sleep $((i * 20))
+    done
+    if apt-get update -q -o Acquire::AllowReleaseInfoChange::Label=true; then
+        APT_LISTS_STALE=
+        return 0
+    fi
+    APT_LISTS_STALE=1
+    echo "Warning: some package lists couldn't be refreshed; carrying on with the ones this server already has." >&2
+    return 0
 }
 apt_install() {
     local i
