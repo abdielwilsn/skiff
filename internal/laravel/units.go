@@ -219,6 +219,9 @@ done
 systemctl stop "$P-*" 2>/dev/null || true
 rm -f %[2]s/$P-*.service %[2]s/$P-*.timer %[3]s
 systemctl daemon-reload
+# Forget units that ended "failed" while stopping, so they don't linger in
+# systemctl's list (and the server page) after their files are gone.
+systemctl reset-failed "$P-*" 2>/dev/null || true
 echo "Stopped background processes"`, p, unitDir, appStartScript(domain))
 	return d.run(ctx, w, script, executor.Options{})
 }
@@ -228,6 +231,7 @@ type ProcessStatus struct {
 	App              string // systemd state of the app server ("active", "failed", …)
 	WorkersRunning   int
 	SchedulerEnabled bool
+	Reverb           string // systemd state of the Reverb server
 }
 
 // Status reads the state of the site's units.
@@ -235,7 +239,8 @@ func (d *Deployer) Status(ctx context.Context, site store.Site) (ProcessStatus, 
 	p := unitPrefix(site.Domain)
 	script := fmt.Sprintf(`echo "app=$(systemctl is-active %[1]s-app.service 2>/dev/null || true)"
 echo "workers=$(systemctl list-units --plain --no-legend --state=active '%[1]s-worker@*.service' 2>/dev/null | wc -l)"
-echo "timer=$(systemctl is-active %[1]s-schedule.timer 2>/dev/null || true)"`, p)
+echo "timer=$(systemctl is-active %[1]s-schedule.timer 2>/dev/null || true)"
+echo "reverb=$(systemctl is-active %[1]s-reverb.service 2>/dev/null || true)"`, p)
 	var out bytes.Buffer
 	var st ProcessStatus
 	if err := d.Exec.Run(ctx, script, executor.Options{}, &out); err != nil {
@@ -253,6 +258,8 @@ echo "timer=$(systemctl is-active %[1]s-schedule.timer 2>/dev/null || true)"`, p
 			st.WorkersRunning, _ = strconv.Atoi(strings.TrimSpace(v))
 		case "timer":
 			st.SchedulerEnabled = v == "active"
+		case "reverb":
+			st.Reverb = v
 		}
 	}
 	return st, nil

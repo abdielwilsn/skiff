@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -160,4 +161,73 @@ func (s *Server) logsPage(w http.ResponseWriter, r *http.Request, sess store.Ses
 	}
 	d.Logs = logs
 	s.render(w, r, "site_logs", http.StatusOK, sitePageFor(sess, site, "logs", "Logs", d))
+}
+
+// setReverb turns Laravel Reverb on or off for a deployed Laravel site. When
+// turning it on changes what the front end is built with (REVERB_HOST…), a
+// deploy follows so the browser connects to it.
+func (s *Server) setReverb(w http.ResponseWriter, r *http.Request, _ store.Session) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	on := r.FormValue("on") == "1"
+	switch {
+	case !site.IsLaravel():
+		setFlash(w, "err", "Reverb is for Laravel sites.")
+		redirect(w, r, s.siteURL(site))
+		return
+	case site.DeployedAt == nil:
+		setFlash(w, "err", "Deploy the site once before turning on Reverb.")
+		redirect(w, r, s.siteURL(site))
+		return
+	}
+	if busy, _ := s.st.HasActiveJob(site.ID); busy {
+		setFlash(w, "err", "Wait for the running job to finish first.")
+		redirect(w, r, s.siteURL(site))
+		return
+	}
+	siteID := site.ID
+	title := "Turn off Reverb for " + site.Domain
+	if on {
+		title = "Turn on Reverb for " + site.Domain
+	}
+	rebuild := false
+	id, err := s.runner.Enqueue(&siteID, "reverb", title,
+		func(ctx context.Context, log io.Writer) error {
+			cur, err := s.st.Site(siteID)
+			if err != nil {
+				return err
+			}
+			if !on {
+				cur.Reverb = false
+				if err := s.deployer.ServeReverb(ctx, log, cur, "", ""); err != nil {
+					return err
+				}
+				return s.st.SetSiteReverb(siteID, false)
+			}
+			rebuild, err = s.deployer.EnableReverb(ctx, log, cur)
+			if err != nil {
+				return err
+			}
+			if err := s.st.SetSiteReverb(siteID, true); err != nil {
+				return err
+			}
+			if rebuild {
+				fmt.Fprintln(log, "\nReverb's address in .env changed, so the site deploys next to build it into the front end.")
+			}
+			return nil
+		},
+		func(err error) {
+			if err == nil && rebuild {
+				if cur, gerr := s.st.Site(siteID); gerr == nil {
+					_, _ = s.startDeploy(cur, "Reverb settings")
+				}
+			}
+		})
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10))
 }

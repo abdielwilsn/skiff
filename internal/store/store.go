@@ -84,6 +84,7 @@ var migrations = []string{
 	`ALTER TABLE users ADD COLUMN totp_secret TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE users ADD COLUMN recovery_codes TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE sessions ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sites ADD COLUMN reverb INTEGER NOT NULL DEFAULT 0`,
 }
 
 const schemaV1 = `
@@ -419,6 +420,12 @@ const EnvProduction = "production"
 // AppPortBase + site ID is the local port a Node or Python app listens on.
 const AppPortBase = 4100
 
+// ReverbPortBase + site ID is the local port a site's Reverb server listens on.
+const ReverbPortBase = 20000
+
+// ReverbPort is the local port the site's Reverb server listens on.
+func (x Site) ReverbPort() int { return ReverbPortBase + int(x.ID) }
+
 type Site struct {
 	ID           int64
 	Domain       string
@@ -449,6 +456,10 @@ type Site struct {
 	ParentID    int64  // the production site; 0 for a production site
 
 	Redis bool // the site's .env points at the server's Redis
+
+	// Reverb: Laravel Reverb (websockets) runs as a service on ReverbPort(),
+	// and Nginx passes its paths on the site's domain to it.
+	Reverb bool
 
 	CreatedAt  time.Time
 	DeployedAt *time.Time
@@ -513,7 +524,7 @@ func (x Site) Scheme() string {
 	return "http"
 }
 
-const siteCols = `id, domain, repo, branch, php_version, node_version, auto_deploy, hook_secret, hook_id, deploy_script, status, https, kind, start_command, port, output_dir, worker_count, worker_options, scheduler, python_version, environment, parent_id, redis, created_at, deployed_at`
+const siteCols = `id, domain, repo, branch, php_version, node_version, auto_deploy, hook_secret, hook_id, deploy_script, status, https, kind, start_command, port, output_dir, worker_count, worker_options, scheduler, python_version, environment, parent_id, redis, reverb, created_at, deployed_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -522,7 +533,7 @@ func scanSite(row scanner) (Site, error) {
 	var created int64
 	var deployed sql.NullInt64
 	err := row.Scan(&x.ID, &x.Domain, &x.Repo, &x.Branch, &x.PHPVersion, &x.NodeVersion, &x.AutoDeploy, &x.HookSecret, &x.HookID, &x.DeployScript, &x.Status, &x.HTTPS,
-		&x.Kind, &x.StartCommand, &x.Port, &x.OutputDir, &x.WorkerCount, &x.WorkerOptions, &x.Scheduler, &x.PythonVersion, &x.Environment, &x.ParentID, &x.Redis, &created, &deployed)
+		&x.Kind, &x.StartCommand, &x.Port, &x.OutputDir, &x.WorkerCount, &x.WorkerOptions, &x.Scheduler, &x.PythonVersion, &x.Environment, &x.ParentID, &x.Redis, &x.Reverb, &created, &deployed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, ErrNotFound
 	}
@@ -630,6 +641,12 @@ func (s *Store) ChildCount(id int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM sites WHERE parent_id = ?`, id).Scan(&n)
 	return n, err
+}
+
+// SetSiteReverb records whether a site runs Laravel Reverb.
+func (s *Store) SetSiteReverb(id int64, on bool) error {
+	_, err := s.db.Exec(`UPDATE sites SET reverb = ? WHERE id = ?`, on, id)
+	return err
 }
 
 // SetSiteRedis records whether a site uses the server's Redis.

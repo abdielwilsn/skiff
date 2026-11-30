@@ -149,6 +149,30 @@
     </div>
   </form>
 </section>
+
+<section class="section" id="reverb">
+  <form method="post" action="/sites/{{$s.ID}}/reverb" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="on" value="{{if $s.Reverb}}0{{else}}1{{end}}">
+    <div class="card-body stack">
+      <div class="card-title-row">
+        <h2>Reverb (websockets)</h2>
+        {{if $s.Reverb}}{{if eq $d.Process.Reverb "active"}}<span class="status tone-ok"><i></i>Running</span>{{else if $d.Process.Reverb}}<span class="status tone-err"><i></i>{{$d.Process.Reverb}}</span>{{end}}{{end}}
+      </div>
+      {{if $s.Reverb}}
+      <p class="muted"><a href="https://laravel.com/docs/reverb" target="_blank" rel="noopener noreferrer">Laravel Reverb</a> runs as a background service on port {{$s.ReverbPort}}, restarted on every deploy. Browsers connect to <code>{{if $s.HTTPS}}wss{{else}}ws{{end}}://{{$s.Domain}}/app/…</code>, which Nginx passes to it, along with the <code>/apps/…</code> API your app sends events to. <code>REVERB_HOST</code>, <code>REVERB_PORT</code> and <code>REVERB_SCHEME</code> in <code>.env</code> point at {{$s.Domain}}.</p>
+      {{else}}
+      <p class="muted">Run <a href="https://laravel.com/docs/reverb" target="_blank" rel="noopener noreferrer">Laravel Reverb</a> for real-time broadcasting on this site's own domain. Your app needs Reverb installed (<code>php artisan install:broadcasting --reverb</code>). Skiff fills in the <code>REVERB_</code> settings in <code>.env</code> and deploys again so the front end connects to it.</p>
+      {{end}}
+    </div>
+    <div class="card-footer">
+      <span>{{if $s.Reverb}}Output goes to <a href="/sites/{{$s.ID}}/logs">Logs</a>.{{else if not $s.DeployedAt}}Deploy the site first.{{else}}Runs as a job.{{end}}</span>
+      <div class="actions">
+        <button class="btn {{if not $s.Reverb}}primary{{end}}" {{if or $d.Busy (not $s.DeployedAt)}}disabled{{end}}>{{if $s.Reverb}}Turn off Reverb{{else}}Turn on Reverb{{end}}</button>
+      </div>
+    </div>
+  </form>
+</section>
 {{else}}
 <section class="section" id="app">
   <form method="post" action="/sites/{{$s.ID}}/app" class="card">

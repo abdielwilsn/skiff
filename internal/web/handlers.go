@@ -478,7 +478,7 @@ func (s *Server) sitePage(w http.ResponseWriter, r *http.Request, sess store.Ses
 	if !site.HTTPS && site.DeployedAt != nil {
 		d.Cloudflare = s.behindCloudflare(r.Context(), site.Domain)
 	}
-	if site.DeployedAt != nil && !s.cfg.DryRun && (site.HasApp() || site.WorkerCount > 0 || site.Scheduler) {
+	if site.DeployedAt != nil && !s.cfg.DryRun && (site.HasApp() || site.WorkerCount > 0 || site.Scheduler || site.Reverb) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		d.Process, _ = s.deployer.Status(ctx, site)
 		cancel()

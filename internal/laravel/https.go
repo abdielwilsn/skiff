@@ -147,6 +147,11 @@ func (d *Deployer) EnableHTTPS(ctx context.Context, w io.Writer, site store.Site
 	if err := d.setAppURLScheme(ctx, w, site, "http", "https"); err != nil {
 		return err
 	}
+	if site.Reverb {
+		secure := site
+		secure.HTTPS = true
+		reverbAfterHTTPS(ctx, d, w, secure)
+	}
 	fmt.Fprintf(w, "\nLive at https://%s (certificates renew automatically)\n", site.Domain)
 	if cloudflare {
 		fmt.Fprintln(w, "Behind Cloudflare: set its SSL/TLS encryption mode to Full (strict), so Cloudflare checks this certificate.")
@@ -249,7 +254,26 @@ service nginx reload`, q(NginxConfigPath(site.Domain)), q(nginxEnabledPath(site.
 	}
 
 	step(w, "Switching APP_URL to http")
-	return d.setAppURLScheme(ctx, w, site, "https", "http")
+	if err := d.setAppURLScheme(ctx, w, site, "https", "http"); err != nil {
+		return err
+	}
+	if site.Reverb {
+		site.HTTPS = false
+		reverbAfterHTTPS(ctx, d, w, site)
+	}
+	return nil
+}
+
+// reverbAfterHTTPS moves Reverb to the site's new scheme (wss:// or ws://).
+// A failure is reported, not returned: HTTPS itself changed fine.
+func reverbAfterHTTPS(ctx context.Context, d *Deployer, w io.Writer, site store.Site) {
+	rebuild, err := d.RefreshReverb(ctx, w, site)
+	switch {
+	case err != nil:
+		fmt.Fprintf(w, "\nReverb couldn't follow the change: %v\nTurn Reverb off and on again on the site's Overview.\n", err)
+	case rebuild:
+		fmt.Fprintf(w, "\nDeploy the site again so its front end connects to Reverb with %s.\n", map[bool]string{true: "wss://", false: "ws://"}[site.HTTPS])
+	}
 }
 
 func (d *Deployer) deleteCertScript(domain string) string {

@@ -127,6 +127,14 @@ func (d *Deployer) DeployWith(ctx context.Context, w io.Writer, site store.Site,
 	// and deploy scripts all run as that user). The commit is checked out into
 	// a root-only temp dir and handed over as a tar stream that the site user
 	// unpacks, so every file in the release belongs to it.
+	// Reverb's address goes into the front end at build time, so its .env
+	// settings are brought up to date before the build.
+	if site.Reverb && site.IsLaravel() && site.DeployedAt != nil {
+		if _, _, _, err := d.SyncReverbEnv(ctx, w, site); err != nil {
+			fmt.Fprintf(w, "Couldn't update Reverb's settings in .env: %v\n", err)
+		}
+	}
+
 	ref := site.Branch
 	if commit != "" {
 		ref = commit
@@ -214,6 +222,11 @@ echo "Building release %[5]s"`, q(dir), q(site.Branch), q(github.CloneURL(site.R
 		if site.WorkerCount > 0 || site.Scheduler {
 			if err := d.ApplyLaravelProcesses(ctx, w, site); err != nil {
 				return fmt.Errorf("the new release is live, but queue workers/scheduler failed: %w", err)
+			}
+		}
+		if site.Reverb {
+			if _, err := d.RefreshReverb(ctx, w, site); err != nil {
+				return fmt.Errorf("the new release is live, but Reverb failed: %w", err)
 			}
 		}
 	}

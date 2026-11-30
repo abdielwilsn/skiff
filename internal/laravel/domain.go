@@ -144,6 +144,12 @@ done
 		}
 	}
 
+	if site.Reverb {
+		if _, err := d.RefreshReverb(ctx, w, site); err != nil {
+			fmt.Fprintf(w, "Reverb didn't start at the new domain (%v); the deploy that follows tries again.\n", err)
+		}
+	}
+
 	switch {
 	case site.HasApp():
 		if err := d.StartApp(ctx, w, site); err != nil {
