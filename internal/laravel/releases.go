@@ -219,6 +219,10 @@ echo "Building release %[5]s"`, q(dir), q(site.Branch), q(github.CloneURL(site.R
 	}
 
 	// 4. Housekeeping; failures here don't fail the deploy.
+	// After a domain change, the live release no longer needs the old folder.
+	if err := d.run(ctx, w, dropOldPathLinks(dir), executor.Options{}); err != nil {
+		fmt.Fprintf(w, "Couldn't remove the old-domain link: %v\n", err)
+	}
 	step(w, "Cleaning up")
 	if err := d.run(ctx, w, cleanupScript(dir, id, !site.IsNode()), executor.Options{User: SiteUser}); err != nil {
 		fmt.Fprintf(w, "Cleanup skipped: %v\n", err)

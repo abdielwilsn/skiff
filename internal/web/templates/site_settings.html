@@ -9,7 +9,7 @@
   </div>
 </div>
 <nav class="pill-nav" aria-label="Settings sections">
-  <a href="#autodeploy">Git</a><a href="#https">Domain &amp; HTTPS</a><a href="#script">Deploy script</a><a href="#danger">Delete</a>
+  <a href="#autodeploy">Git</a><a href="#https">Domain &amp; HTTPS</a><a href="#domain">Change domain</a><a href="#script">Deploy script</a><a href="#danger">Delete</a>
 </nav>
 <section id="autodeploy">
   <div class="card">
@@ -123,6 +123,45 @@
     <div class="card-footer">
       <button class="btn ghost" name="reset" value="1" data-confirm="Replace this script with Skiff's default?">Reset to default</button>
       <div class="actions"><button class="btn primary">Save</button></div>
+    </div>
+  </form>
+</section>
+
+<section class="section" id="domain">
+  <form method="post" action="/sites/{{$s.ID}}/domain" class="card"
+        data-confirm="Move {{$s.Domain}} to the new domain? {{$s.Domain}} stops being served straight away.">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div class="card-body stack">
+      <div>
+        <h2>Change domain</h2>
+        <p class="muted">Move this site to another domain, such as a new subdomain. Its code, database, <code>.env</code> and settings come along.</p>
+      </div>
+      <label><span>New domain</span>
+        <input name="domain" required autocomplete="off" spellcheck="false" placeholder="use.example.com">
+      </label>
+      {{if $s.DeployedAt}}
+      <ul class="checklist">
+        <li>{{template "i-check"}}<span>Point the new domain's DNS at this server first.</span></li>
+        <li>{{template "i-alert"}}<span><strong>{{$s.Domain}} stops working</strong> as soon as the change is made.</span></li>
+        <li>{{template "i-check"}}<span>Variables in <code>.env</code> that hold the site's address, such as <code>APP_URL</code> and <code>SESSION_DOMAIN</code>, follow the new domain. Mail, database and cache settings don't change.</span></li>
+        <li>{{template "i-check"}}<span>{{if $s.HasApp}}The app restarts{{else if or (gt $s.WorkerCount 0) $s.Scheduler}}Queue workers and the scheduler restart{{else}}The site is served at the new domain straight away{{end}}, then the site deploys again at its new path.</span></li>
+        <li>{{template "i-alert"}}<span>Custom edits to the site's Nginx config are replaced with Skiff's default.</span></li>
+      </ul>
+      {{if $s.HTTPS}}
+      <label class="check">
+        <input type="checkbox" name="https" value="1" checked>
+        <span>Get a Let's Encrypt certificate for the new domain (the old domain's is deleted)</span>
+      </label>
+      {{end}}
+      {{end}}
+      <label class="check">
+        <input type="checkbox" name="confirm" value="1" required>
+        <span>Move {{$s.Domain}} to the new domain</span>
+      </label>
+    </div>
+    <div class="card-footer">
+      <span>{{if $s.DeployedAt}}Runs as a job; the site's files move to the new domain's folder.{{else}}Nothing is deployed yet, so only the domain changes.{{end}}</span>
+      <div class="actions"><button class="btn" {{if $d.Busy}}disabled title="A job is already running"{{end}}>Change domain</button></div>
     </div>
   </form>
 </section>

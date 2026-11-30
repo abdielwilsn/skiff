@@ -172,6 +172,8 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request, sess 
 		d.Error = d.Domain + " is where this panel is served. Use a different domain."
 	case !validBranch(d.Branch):
 		d.Error = "That branch name is not valid."
+	default:
+		d.Error = s.oldDomainInUse(r.Context(), d.Domain)
 	}
 	var env store.Site
 	if d.Error == "" {

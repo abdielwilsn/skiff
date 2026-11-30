@@ -583,6 +583,11 @@ func (s *Store) Site(id int64) (Site, error) {
 	return scanSite(s.db.QueryRow(`SELECT `+siteCols+` FROM sites WHERE id = ?`, id))
 }
 
+// SiteByDomain returns the site with that domain.
+func (s *Store) SiteByDomain(domain string) (Site, error) {
+	return scanSite(s.db.QueryRow(`SELECT `+siteCols+` FROM sites WHERE domain = ?`, domain))
+}
+
 func (s *Store) Sites() ([]Site, error) {
 	rows, err := s.db.Query(`SELECT ` + siteCols + ` FROM sites ORDER BY domain`)
 	if err != nil {
@@ -641,6 +646,34 @@ func (s *Store) SetSiteStatus(id int64, status string) error {
 func (s *Store) MarkSiteDeployed(id int64) error {
 	_, err := s.db.Exec(`UPDATE sites SET status = ?, deployed_at = ? WHERE id = ?`, SiteActive, now(), id)
 	return err
+}
+
+// ChangeSiteDomain moves a site from one domain to another: the site's
+// domain (HTTPS off: the certificate was for the old one) and the SQLite
+// backups recorded under the old domain, so they can still be restored.
+func (s *Store) ChangeSiteDomain(id int64, from, to string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE sites SET domain = ?, https = 0 WHERE id = ? AND domain = ?`, to, id, from)
+	if isUnique(err) {
+		return ErrDuplicate
+	}
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrNotFound
+	}
+	src, label := "sqlite:"+from+":", from+" · "
+	if _, err := tx.Exec(`UPDATE backups SET source = ? || substr(source, ?), label = CASE WHEN substr(label, 1, ?) = ? THEN ? || substr(label, ?) ELSE label END
+		WHERE substr(source, 1, ?) = ?`,
+		"sqlite:"+to+":", len(src)+1, len([]rune(label)), label, to+" · ", len([]rune(label))+1, len(src), src); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) SetSiteHTTPS(id int64, on bool) error {

@@ -237,6 +237,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /sites/{id}/commands", s.auth(s.runCommand))
 	m.HandleFunc("POST /sites/{id}/https", s.auth(s.enableHTTPS))
 	m.HandleFunc("POST /sites/{id}/https/disable", s.auth(s.disableHTTPS))
+	m.HandleFunc("POST /sites/{id}/domain", s.auth(s.changeDomain))
 
 	m.HandleFunc("GET /databases", s.auth(s.databasesPage))
 	m.HandleFunc("POST /databases", s.auth(s.createDatabase))

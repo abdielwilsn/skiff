@@ -284,6 +284,8 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, sess store.S
 		d.Error = "Install " + engineLabel(d.Engine) + " on the Databases page first, or choose another database."
 	case d.UseRedis && fw.Kind != store.KindStatic && s.redisPassword() == "":
 		d.Error = "Install Redis on the Databases page first."
+	default:
+		d.Error = s.oldDomainInUse(r.Context(), d.Domain)
 	}
 	if fw.Kind == store.KindStatic {
 		d.Engine, d.UseRedis = "", false
