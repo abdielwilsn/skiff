@@ -53,6 +53,7 @@
     <div class="card-body">
       <div class="card-title-row"><h2>Domain &amp; HTTPS</h2><span class="status tone-ok"><i></i>Secured</span></div>
       <p class="muted">Served with a Let's Encrypt certificate; HTTP redirects to HTTPS.{{with $d.CertExpires}} Valid until {{.Format "Jan 2, 2006"}} ({{$d.CertDaysLeft}} days), renewed automatically about 30 days before expiry.{{end}}</p>
+      {{if $d.Cloudflare}}<p class="hint">Behind Cloudflare: set its SSL/TLS encryption mode to <strong>Full (strict)</strong>, so Cloudflare checks this certificate.</p>{{end}}
     </div>
     <div class="card-footer">
       <span>Removing HTTPS resets the site's Nginx config.</span>
@@ -80,10 +81,21 @@
           <h2>Domain &amp; HTTPS</h2>
           <p class="muted">Get a free Let's Encrypt certificate for <code>{{$s.Domain}}</code>.</p>
         </div>
+        {{if $d.Cloudflare}}
+        <div class="note">{{template "i-alert"}}<span>
+          <strong>{{$s.Domain}} is behind Cloudflare's proxy</strong> (the orange cloud). Let's Encrypt checks the domain through Cloudflare, which fails if Cloudflare redirects it to HTTPS. The reliable way:
+          <ol class="steps">
+            <li>In Cloudflare's DNS settings, click the orange cloud next to <code>{{$s.Domain}}</code> so it turns grey (DNS only).</li>
+            <li>Press <strong>Enable HTTPS</strong> below and wait for the job to finish.</li>
+            <li>Turn the orange cloud back on, and set SSL/TLS encryption mode to <strong>Full (strict)</strong>.</li>
+          </ol>
+        </span></div>
+        {{else}}
         <ul class="checklist">
           <li>{{template "i-check"}}<span>The domain's DNS <strong>A record</strong> points at this server.</span></li>
           <li>{{template "i-check"}}<span>Port <strong>80</strong> is open, so Let's Encrypt can verify the domain.</span></li>
         </ul>
+        {{end}}
         {{if $d.ACMEStaging}}<p class="hint">This panel uses a custom ACME server, so browsers won't trust its certificates.</p>{{end}}
         <label><span>Email for Let's Encrypt <span class="subtle">(optional)</span></span>
           <input type="email" name="email" value="{{$d.ACMEEmail}}" autocomplete="email" placeholder="you@example.com">

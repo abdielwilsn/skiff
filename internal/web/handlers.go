@@ -450,6 +450,7 @@ type siteData struct {
 
 	HTTPSEligible bool
 	HTTPSReason   string // why HTTPS isn't possible, when not eligible
+	Cloudflare    bool   // the domain is behind Cloudflare's proxy
 	CertExpires   *time.Time
 	CertDaysLeft  int
 	ACMEEmail     string
@@ -472,6 +473,9 @@ func (s *Server) sitePage(w http.ResponseWriter, r *http.Request, sess store.Ses
 	d.MaxWorkers = laravel.MaxWorkers
 	d.RedisReady = s.redisPassword() != ""
 	d.RedisPrefix = laravel.RedisPrefix(site.Domain)
+	if !site.HTTPS && site.DeployedAt != nil {
+		d.Cloudflare = s.behindCloudflare(r.Context(), site.Domain)
+	}
 	if site.DeployedAt != nil && !s.cfg.DryRun && (site.HasApp() || site.WorkerCount > 0 || site.Scheduler) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		d.Process, _ = s.deployer.Status(ctx, site)
@@ -508,6 +512,9 @@ func (s *Server) siteSettingsPage(w http.ResponseWriter, r *http.Request, sess s
 	d.HookBase = s.publicHTTPSBase()
 	d.GitHubConnected = s.githubToken() != ""
 	d.HTTPSEligible, d.HTTPSReason = laravel.HTTPSEligible(site.Domain)
+	if d.HTTPSEligible {
+		d.Cloudflare = s.behindCloudflare(r.Context(), site.Domain)
+	}
 	d.ACMEEmail, _ = s.st.Setting(keyACMEEmail)
 	d.ACMEStaging = s.cfg.ACMEServer != ""
 	if site.HTTPS && !s.cfg.DryRun {

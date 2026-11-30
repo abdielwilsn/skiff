@@ -19,6 +19,10 @@
   </div>
 </div>
 
+{{if $d.Cloudflare}}
+<div class="flash flash-warn">{{template "i-alert"}}<div><strong>{{$s.Domain}} is behind Cloudflare and has no certificate yet</strong>, so visitors on <code>https://</code> get Cloudflare's error 525. <a href="/sites/{{$s.ID}}/settings#https">Enable HTTPS</a> to fix it.</div></div>
+{{end}}
+
 {{if not $s.IsProduction}}{{with .Envs}}{{with index . 0}}
 <div class="flash flash-info env-callout">{{template "i-stack"}}<div>This is the <strong>{{$s.EnvName}}</strong> environment of <a href="/sites/{{.ID}}">{{.Domain}}</a>. When it looks right, <a href="/sites/{{$s.ID}}/environments">promote it to production</a>.</div></div>
 {{end}}{{end}}{{end}}

@@ -90,6 +90,7 @@ type Server struct {
 	healthHist []healthSample  // last 24 hours, one a minute
 
 	panelMu     sync.Mutex
+	cloudflare  cloudflareCache
 	panelDomain string    // cached keyPanelDomain
 	panelAt     time.Time // when panelDomain was read
 	panelLink   string    // where to continue after the panel moves to HTTPS

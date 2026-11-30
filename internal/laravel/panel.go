@@ -83,7 +83,8 @@ func (d *Deployer) EnablePanelHTTPS(ctx context.Context, w io.Writer, domain, po
 	if ok, why := HTTPSEligible(domain); !ok {
 		return fmt.Errorf("%s", why)
 	}
-	if err := d.checkDNS(ctx, w, domain); err != nil {
+	cloudflare, err := d.checkDNS(ctx, w, domain)
+	if err != nil {
 		return err
 	}
 
@@ -99,15 +100,20 @@ service nginx reload`, q(PanelNginxConfigPath), q(panelNginxEnabled))
 		return fmt.Errorf("configure nginx: %w", err)
 	}
 
-	err := d.ensureCertbot(ctx, w)
+	err = d.ensureCertbot(ctx, w)
 	if err == nil {
-		err = d.issueCert(ctx, w, domain, email, PanelNginxConfigPath)
+		if err = d.issueCert(ctx, w, domain, email, PanelNginxConfigPath); err != nil {
+			err = cloudflareCertError(err, cloudflare, domain)
+		}
 	}
 	if err != nil {
 		// Don't leave the panel exposed over plain HTTP on port 80.
 		step(w, "Rolling back the panel proxy")
 		_ = d.run(ctx, w, d.removePanelProxyScript(), executor.Options{})
 		return err
+	}
+	if cloudflare {
+		fmt.Fprintln(w, "\nBehind Cloudflare: set its SSL/TLS encryption mode to Full (strict), so Cloudflare checks this certificate.")
 	}
 
 	fmt.Fprintf(w, `

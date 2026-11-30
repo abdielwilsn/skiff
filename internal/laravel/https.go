@@ -133,25 +133,39 @@ func (d *Deployer) EnableHTTPS(ctx context.Context, w io.Writer, site store.Site
 	if ok, why := HTTPSEligible(site.Domain); !ok {
 		return fmt.Errorf("%s", why)
 	}
-	if err := d.checkDNS(ctx, w, site.Domain); err != nil {
+	cloudflare, err := d.checkDNS(ctx, w, site.Domain)
+	if err != nil {
 		return err
 	}
 	if err := d.ensureCertbot(ctx, w); err != nil {
 		return err
 	}
 	if err := d.issueCert(ctx, w, site.Domain, email, NginxConfigPath(site.Domain)); err != nil {
-		return err
+		return cloudflareCertError(err, cloudflare, site.Domain)
 	}
 	step(w, "Switching APP_URL to https")
 	if err := d.setAppURLScheme(ctx, w, site, "http", "https"); err != nil {
 		return err
 	}
 	fmt.Fprintf(w, "\nLive at https://%s (certificates renew automatically)\n", site.Domain)
+	if cloudflare {
+		fmt.Fprintln(w, "Behind Cloudflare: set its SSL/TLS encryption mode to Full (strict), so Cloudflare checks this certificate.")
+	}
 	return nil
 }
 
-// checkDNS fails early, with an explanation, when domain doesn't resolve.
-func (d *Deployer) checkDNS(ctx context.Context, w io.Writer, domain string) error {
+// cloudflareCertError adds the way out to a failed certificate request for
+// a domain behind Cloudflare's proxy.
+func cloudflareCertError(err error, cloudflare bool, domain string) error {
+	if !cloudflare {
+		return err
+	}
+	return fmt.Errorf("%w\n\n%s is behind Cloudflare's proxy, which may have redirected Let's Encrypt's check to HTTPS.\n%s", err, domain, CloudflareCertSteps(domain))
+}
+
+// checkDNS fails early, with an explanation, when domain doesn't resolve,
+// and reports whether it's behind Cloudflare's proxy.
+func (d *Deployer) checkDNS(ctx context.Context, w io.Writer, domain string) (bool, error) {
 	step(w, "Checking DNS for %s", domain)
 	// getent exits non-zero for unknown names; "|| true" keeps pipefail from
 	// aborting before the explanation below is printed.
@@ -173,9 +187,15 @@ else
     echo "That's expected behind NAT or a load balancer; otherwise the DNS record may point elsewhere."
 fi`, shell.Quote(domain), domain)
 	if err := d.run(ctx, w, dns, executor.Options{}); err != nil {
-		return fmt.Errorf("DNS check: %w", err)
+		return false, fmt.Errorf("DNS check: %w", err)
 	}
-	return nil
+	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if BehindCloudflare(lctx, domain) {
+		cloudflareNote(w, domain)
+		return true, nil
+	}
+	return false, nil
 }
 
 func (d *Deployer) ensureCertbot(ctx context.Context, w io.Writer) error {
