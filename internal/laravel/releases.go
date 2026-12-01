@@ -231,6 +231,14 @@ echo "Building release %[5]s"`, q(dir), q(site.Branch), q(github.CloneURL(site.R
 		}
 		d.RefreshOctane(ctx, w, site)
 	}
+	if err := d.RestartDaemons(ctx, w, site); err != nil {
+		return fmt.Errorf("the new release is live, but its daemons failed: %w", err)
+	}
+	if len(site.Crons) > 0 {
+		if err := d.ApplyCrons(ctx, w, site); err != nil {
+			return fmt.Errorf("the new release is live, but its cron jobs failed: %w", err)
+		}
+	}
 
 	// 4. Housekeeping; failures here don't fail the deploy.
 	// After a domain change, the live release no longer needs the old folder.
@@ -308,6 +316,24 @@ service nginx reload%[4]s`, conf, q(nginxEnabledPath(site.Domain)), update, relo
 	}
 	if err := d.cacheAssets(ctx, w, site); err != nil {
 		fmt.Fprintf(w, "Couldn't add caching for /build/: %v\n", err)
+	}
+	if site.InMaintenance() && !site.IsLaravel() {
+		if err := d.maintenanceNginx(ctx, w, site, site.Maintenance); err != nil {
+			fmt.Fprintf(w, "Couldn't keep maintenance mode in Nginx: %v\n", err)
+		}
+	}
+	if len(site.Aliases) > 0 {
+		if err := d.writeAliasesNginx(ctx, w, site); err != nil {
+			fmt.Fprintf(w, "Couldn't serve the site's other domains: %v\n", err)
+		}
+	}
+	if site.Protect != nil {
+		if err := d.ApplyProtect(ctx, w, site); err != nil {
+			return fmt.Errorf("password protection: %w", err)
+		}
+	}
+	if err := d.timingLog(ctx, w, site); err != nil {
+		fmt.Fprintf(w, "Couldn't log response times: %v\n", err)
 	}
 	return nil
 }
@@ -593,6 +619,9 @@ if [ -f bootstrap/cache/config.php ]; then php artisan config:cache; fi`, shell.
 			}
 		}
 		d.RefreshOctane(ctx, w, site)
+	}
+	if err := d.RestartDaemons(ctx, w, site); err != nil {
+		fmt.Fprintf(w, "Daemons didn't restart: %v\n", err)
 	}
 	if site.IsLaravel() {
 		fmt.Fprintln(w, "\nRolled back. Database migrations run since this release were not undone.")

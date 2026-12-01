@@ -2,6 +2,7 @@ package laravel
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 
@@ -85,6 +86,37 @@ const assetsBlock = `    ` + assetsBegin + `
     }
     ` + assetsEnd + `
 `
+
+// restoreNginxExtras puts back what Skiff adds to a site's Nginx config
+// after the config was rewritten from the template (HTTPS removed, domain
+// changed): caching for /build/, Octane's routing, maintenance mode and the
+// site's other domains. Failures are reported, not returned.
+func (d *Deployer) restoreNginxExtras(ctx context.Context, w io.Writer, site store.Site) {
+	if err := d.cacheAssets(ctx, w, site); err != nil {
+		fmt.Fprintf(w, "Couldn't add caching for /build/: %v\n", err)
+	}
+	if site.Octane && site.IsLaravel() {
+		if err := d.setNginxBlock(ctx, w, NginxConfigPath(site.Domain), octaneBegin, octaneEnd, octaneBlock(site), "Octane's routing"); err != nil {
+			fmt.Fprintf(w, "Couldn't restore Octane's routing: %v\n", err)
+		}
+	}
+	if site.InMaintenance() && !site.IsLaravel() {
+		if err := d.maintenanceNginx(ctx, w, site, site.Maintenance); err != nil {
+			fmt.Fprintf(w, "Couldn't restore maintenance mode: %v\n", err)
+		}
+	}
+	if err := d.writeAliasesNginx(ctx, w, site); err != nil {
+		fmt.Fprintf(w, "Couldn't restore the site's other domains: %v\n", err)
+	}
+	if site.Protect != nil {
+		if err := d.ApplyProtect(ctx, w, site); err != nil {
+			fmt.Fprintf(w, "Couldn't restore password protection: %v\n", err)
+		}
+	}
+	if err := d.timingLog(ctx, w, site); err != nil {
+		fmt.Fprintf(w, "Couldn't restore response-time logging: %v\n", err)
+	}
+}
 
 // cacheAssets adds the long-caching block for /build/ to a Laravel site's
 // Nginx config, or brings it up to date.

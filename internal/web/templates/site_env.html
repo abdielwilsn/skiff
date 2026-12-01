@@ -5,6 +5,7 @@
     <h1>Env variables</h1>
     <p class="page-sub">The <code>.env</code> file of <strong>{{$d.Site.Domain}}</strong>, read live from the server.</p>
   </div>
+  <a class="btn" href="/sites/{{$d.Site.ID}}/env/history">{{template "i-clock"}} History{{if $d.Versions}} <span class="badge">{{$d.Versions}}</span>{{end}}</a>
 </div>
 {{with $d.Error}}{{template "flash" (dict "Kind" "err" "Msg" .)}}{{end}}
 <form method="post" action="/sites/{{$d.Site.ID}}/env" class="card">

@@ -283,7 +283,12 @@ func TestCreatePythonSite(t *testing.T) {
 	r.SetPathValue("id", "1")
 	w := httptest.NewRecorder()
 	s.sitePage(w, r, store.Session{Username: "admin"})
-	if body := w.Body.String(); !strings.Contains(body, `name="python"`) || !strings.Contains(body, "ALLOWED_HOSTS") || strings.Contains(body, `name="php"`) {
-		t.Error("Python site page should offer a Python picker and Django hints, not PHP")
+	if body := w.Body.String(); !strings.Contains(body, `name="python"`) || strings.Contains(body, `name="php"`) {
+		t.Error("Python site page should offer a Python picker, not PHP")
+	}
+	w = httptest.NewRecorder()
+	s.siteProcessesPage(w, r, store.Session{Username: "admin"})
+	if body := w.Body.String(); !strings.Contains(body, "ALLOWED_HOSTS") || !strings.Contains(body, `name="start_command"`) {
+		t.Error("Python site's Processes page should have the start command and Django hints")
 	}
 }

@@ -3,17 +3,34 @@
 {{$csrf := .CSRF}}
 <div class="page-head">
   <div>
-    <h1>Databases</h1>
-    <p class="page-sub">MySQL, PostgreSQL and Redis on this server, installed when you need them. They listen on localhost only.</p>
+    <h1>Databases &amp; search</h1>
+    <p class="page-sub">MySQL, PostgreSQL, Redis, Meilisearch and Typesense on this server, installed when you need them. They listen on localhost only.</p>
   </div>
 </div>
 
 <div class="service-grid">
-{{range $d.Services}}
+{{range $d.Services}}{{if not .Search}}
+  {{template "service" (dict "S" . "D" $d "CSRF" $csrf)}}
+{{end}}{{end}}
+</div>
+
+{{template "databases-list" .}}
+
+<section class="section" id="search">
+<div class="section-head"><h2>Search engines</h2><span class="hint">Connect a site from its Overview: it gets its own key, limited to its own indexes.</span></div>
+<div class="service-grid two">
+{{range $d.Services}}{{if .Search}}
+  {{template "service" (dict "S" . "D" $d "CSRF" $csrf)}}
+{{end}}{{end}}
+</div>
+</section>
+{{end}}
+
+{{define "service"}}{{$d := .D}}{{$csrf := .CSRF}}{{with .S}}
   <section class="card service-card">
     <div class="card-body stack">
       <div class="card-title-row">
-        <h2 class="row">{{template "i-db"}} {{.Name}}</h2>
+        <h2 class="row">{{if .Search}}{{template "i-search-lg"}}{{else}}{{template "i-db"}}{{end}} {{.Name}}</h2>
         {{if .Installed}}<span class="status tone-ok"><i></i>Installed</span>{{end}}
       </div>
       <p class="muted">{{.Blurb}}</p>
@@ -22,6 +39,12 @@
         <dt>Address</dt><dd><code>127.0.0.1:6379</code></dd>
         <dt>Password</dt><dd><details class="secret"><summary>Show</summary><code>{{$d.RedisPass}}</code></details></dd>
         <dt>Used by</dt><dd>{{range $i, $x := $d.RedisSites}}{{if $i}}, {{end}}<a class="link" href="/sites/{{$x.ID}}">{{$x.Domain}}</a>{{else}}<span class="muted">No sites yet. Connect one from its Overview.</span>{{end}}</dd>
+      </dl>
+      {{end}}
+      {{if and .Installed .Search}}{{$id := .ID}}
+      <dl class="kv compact">
+        <dt>Address</dt><dd><code>http://127.0.0.1:{{if eq .ID "meilisearch"}}7700{{else}}8108{{end}}</code></dd>
+        <dt>Used by</dt><dd>{{$n := 0}}{{range $d.SearchSites}}{{if eq .Search $id}}{{if $n}}, {{end}}{{$n = 1}}<a class="link" href="/sites/{{.ID}}">{{.Domain}}</a>{{end}}{{end}}{{if not $n}}<span class="muted">No sites yet. Connect one from its Overview.</span>{{end}}</dd>
       </dl>
       {{end}}
     </div>
@@ -41,9 +64,9 @@
     </div>
     {{end}}
   </section>
-{{end}}
-</div>
+{{end}}{{end}}
 
+{{define "databases-list"}}{{$d := .Data}}{{$csrf := .CSRF}}
 {{if $d.Installed}}
 <section class="section">
 <div class="section-head"><h2>Databases</h2><span class="hint">Each has its own user with a random password. Browse them from your computer through an SSH tunnel.</span></div>

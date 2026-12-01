@@ -46,6 +46,9 @@
       <a class="sb-link{{if eq .SiteNav "overview"}} active{{end}}" href="/sites/{{$s.ID}}">{{template "i-grid"}}<span>Overview</span></a>
       <a class="sb-link{{if eq .SiteNav "deployments"}} active{{end}}" href="/sites/{{$s.ID}}/deployments">{{template "i-layers"}}<span>Deployments</span></a>
       <a class="sb-link{{if eq .SiteNav "environments"}} active{{end}}" href="/sites/{{$s.ID}}/environments">{{template "i-stack"}}<span>Environments</span>{{if gt (len .Envs) 1}}<span class="sb-count">{{len .Envs}}</span>{{end}}</a>
+      <a class="sb-link{{if eq .SiteNav "domains"}} active{{end}}" href="/sites/{{$s.ID}}/domains">{{template "i-globe-lg"}}<span>Domains</span>{{if $s.Aliases}}<span class="sb-count">{{len $s.AllDomains}}</span>{{end}}</a>
+      <a class="sb-link{{if eq .SiteNav "processes"}} active{{end}}" href="/sites/{{$s.ID}}/processes">{{template "i-cpu"}}<span>Processes</span></a>
+      <a class="sb-link{{if eq .SiteNav "speed"}} active{{end}}" href="/sites/{{$s.ID}}/speed">{{template "i-gauge"}}<span>Speed</span></a>
       <a class="sb-link{{if eq .SiteNav "logs"}} active{{end}}" href="/sites/{{$s.ID}}/logs">{{template "i-list"}}<span>Logs</span></a>
       <a class="sb-link{{if eq .SiteNav "commands"}} active{{end}}" href="/sites/{{$s.ID}}/commands">{{template "i-terminal"}}<span>Commands</span></a>
       <a class="sb-link{{if eq .SiteNav "env"}} active{{end}}" href="/sites/{{$s.ID}}/env">{{template "i-env"}}<span>Env variables</span></a>
@@ -60,9 +63,11 @@
     <nav class="sb-nav" aria-label="Main">
       <a class="sb-link{{if eq .Nav "sites"}} active{{end}}" href="/">{{template "i-grid"}}<span>Sites</span></a>
       <a class="sb-link{{if eq .Nav "server"}} active{{end}}" href="/server">{{template "i-activity"}}<span>Server</span></a>
-      <a class="sb-link{{if eq .Nav "repos"}} active{{end}}" href="/repos">{{template "i-github"}}<span>Repositories</span></a>
-      <a class="sb-link{{if eq .Nav "databases"}} active{{end}}" href="/databases">{{template "i-db"}}<span>Databases</span></a>
+      <a class="sb-link{{if eq .Nav "databases"}} active{{end}}" href="/databases">{{template "i-db"}}<span>Databases &amp; search</span></a>
       <a class="sb-link{{if eq .Nav "backups"}} active{{end}}" href="/backups">{{template "i-archive"}}<span>Backups</span></a>
+      <a class="sb-link{{if eq .Nav "security"}} active{{end}}" href="/security">{{template "i-shield"}}<span>Security</span></a>
+      <a class="sb-link{{if eq .Nav "notifications"}} active{{end}}" href="/notifications">{{template "i-bell"}}<span>Notifications</span></a>
+      <a class="sb-link{{if eq .Nav "repos"}} active{{end}}" href="/repos">{{template "i-github"}}<span>Repositories</span></a>
       <a class="sb-link{{if eq .Nav "settings"}} active{{end}}" href="/settings">{{template "i-settings"}}<span>Settings</span></a>
     </nav>
     <div class="sb-label">Resources</div>
@@ -104,15 +109,56 @@
         {{else}}<span class="here">{{.Title}}</span>{{end}}
       </nav>
       <span class="spacer"></span>
+      {{with .Running}}<a class="job-pill" href="/jobs/{{.ID}}" title="{{.Title}}"><span class="status tone-info pulse"><i></i></span><span class="truncate">{{.Title}}</span></a>{{end}}
+      <button type="button" class="palette-btn" data-palette-open aria-label="Go to (Ctrl+K)">{{template "i-search"}}<span>Go to…</span><kbd data-kbd>Ctrl K</kbd></button>
       {{if .Site}}<a class="btn small" href="{{.Site.Scheme}}://{{.Site.Domain}}" target="_blank" rel="noopener noreferrer">Visit {{template "i-external"}}</a>{{end}}
     </header>
     {{if .DryRun}}<div class="banner">Dry-run mode: server commands are printed in job logs, not executed.</div>{{end}}
+    {{if .Site}}{{$s := .Site}}
+    {{with .SiteJob}}<a class="site-banner tone-info" href="/jobs/{{.ID}}"><span class="status tone-info pulse"><i></i></span><span><strong>{{.Title}}</strong> is {{if eq .Status "queued"}}waiting to run{{else}}running{{end}}.</span><span class="site-banner-go">View log {{template "i-arrow"}}</span></a>{{end}}
+    {{if $s.InMaintenance}}<div class="site-banner tone-warn">{{template "i-tool"}}<span><strong>In maintenance mode.</strong> Visitors see a "back soon" page. You can still use it through <a href="{{$s.Scheme}}://{{$s.Domain}}/{{$s.Maintenance}}" target="_blank" rel="noopener noreferrer">your bypass link</a>.</span>
+      <form method="post" action="/sites/{{$s.ID}}/maintenance"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="0"><button class="btn small">Bring back up</button></form></div>{{end}}
+    {{end}}
     <main>
       {{with .Flash}}{{if .Msg}}{{template "flash" .}}{{end}}{{end}}
       {{template "content" .}}
     </main>
   </div>
 </div>
+<dialog class="palette" id="palette" aria-label="Go to">
+  <div class="palette-search">{{template "i-search"}}<input type="text" placeholder="Search sites, pages, settings, docs… or type an action" autocomplete="off" spellcheck="false" aria-label="Search" role="combobox" aria-controls="palette-list" aria-expanded="true" data-palette-input><kbd>Esc</kbd></div>
+  <div class="palette-list" id="palette-list" role="listbox" data-palette-list></div>
+  <div class="palette-empty" data-palette-empty hidden>Nothing matches. Try other words, like "ssl", "cron" or "backup".</div>
+  <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> to move</span><span><kbd>↵</kbd> to open</span><span class="spacer"></span><span>Actions run straight away</span></div>
+  <script type="application/json" id="palette-data">{{.Palette}}</script>
+  <input type="hidden" id="palette-csrf" value="{{.CSRF}}">
+  <template data-icon="i-grid">{{template "i-grid"}}</template>
+  <template data-icon="i-layers">{{template "i-layers"}}</template>
+  <template data-icon="i-stack">{{template "i-stack"}}</template>
+  <template data-icon="i-github">{{template "i-github"}}</template>
+  <template data-icon="i-globe-lg">{{template "i-globe-lg"}}</template>
+  <template data-icon="i-lock">{{template "i-lock"}}</template>
+  <template data-icon="i-cpu">{{template "i-cpu"}}</template>
+  <template data-icon="i-clock">{{template "i-clock"}}</template>
+  <template data-icon="i-gauge">{{template "i-gauge"}}</template>
+  <template data-icon="i-list">{{template "i-list"}}</template>
+  <template data-icon="i-terminal">{{template "i-terminal"}}</template>
+  <template data-icon="i-env">{{template "i-env"}}</template>
+  <template data-icon="i-zap">{{template "i-zap"}}</template>
+  <template data-icon="i-x">{{template "i-x"}}</template>
+  <template data-icon="i-rocket">{{template "i-rocket"}}</template>
+  <template data-icon="i-tool">{{template "i-tool"}}</template>
+  <template data-icon="i-plus">{{template "i-plus"}}</template>
+  <template data-icon="i-activity">{{template "i-activity"}}</template>
+  <template data-icon="i-db">{{template "i-db"}}</template>
+  <template data-icon="i-search-lg">{{template "i-search-lg"}}</template>
+  <template data-icon="i-archive">{{template "i-archive"}}</template>
+  <template data-icon="i-upload">{{template "i-upload"}}</template>
+  <template data-icon="i-shield">{{template "i-shield"}}</template>
+  <template data-icon="i-refresh">{{template "i-refresh"}}</template>
+  <template data-icon="i-bell">{{template "i-bell"}}</template>
+  <template data-icon="i-book">{{template "i-book"}}</template>
+</dialog>
 {{else}}
 {{if .DryRun}}<div class="banner">Dry-run mode: server commands are printed in job logs, not executed.</div>{{end}}
 <main class="narrow">
@@ -193,4 +239,13 @@
 {{define "i-slash"}}<svg class="crumb-slash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M16 3 8 21"/></svg>{{end}}
 {{define "i-archive"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>{{end}}
 {{define "i-cloud"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5z"/></svg>{{end}}
+{{define "i-cpu"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 2.5v3M14.5 2.5v3M9.5 18.5v3M14.5 18.5v3M2.5 9.5h3M2.5 14.5h3M18.5 9.5h3M18.5 14.5h3"/></svg>{{end}}
+{{define "i-shield"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 19.5 6v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>{{end}}
+{{define "i-bell"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>{{end}}
+{{define "i-tool"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0 5 5l-8.5 8.5a2.1 2.1 0 0 1-3-3l8.5-8.5a4 4 0 0 0-2-5.5 4 4 0 0 0 0 3.5"/></svg>{{end}}
+{{define "i-search-lg"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>{{end}}
+{{define "i-mail"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>{{end}}
+{{define "i-chat"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4A8 8 0 1 1 20 12z"/></svg>{{end}}
+{{define "i-webhook"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7a3 3 0 1 1 4.5 2.6L17 16"/><path d="M6 13.5A3 3 0 1 0 9 18h7"/><circle cx="18" cy="17" r="2"/></svg>{{end}}
+{{define "i-gauge"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 17 4-5"/></svg>{{end}}
 {{define "i-activity"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>{{end}}

@@ -88,6 +88,20 @@ func DefaultDeployScriptFor(kind string) string {
 	return DefaultDeployScript
 }
 
+// ResetDeployScript is what "Reset to default" puts back for a site: the
+// default for its kind (a Python app's installs the server its start
+// command uses).
+func ResetDeployScript(site store.Site) string {
+	if site.IsPython() {
+		for _, srv := range []string{"gunicorn", "uvicorn"} {
+			if strings.Contains(site.StartCommand, srv) {
+				return pythonDeployScript(srv)
+			}
+		}
+	}
+	return DefaultDeployScriptFor(site.Kind)
+}
+
 // DeployScript is the default deploy script for a site created from this preset.
 func (f Framework) DeployScript() string {
 	if f.Kind == store.KindPython {

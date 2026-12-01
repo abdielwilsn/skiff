@@ -27,7 +27,7 @@ func TestSitePagesExplainCloudflare(t *testing.T) {
 	s, _ := newFakeServer(t)
 	site := laravelSiteWithDatabases(t, s)
 	overview := siteGet(t, s, s.sitePage, site.ID)
-	settings := siteGet(t, s, s.siteSettingsPage, site.ID)
+	settings := siteGet(t, s, s.siteDomainsPage, site.ID)
 	if !strings.Contains(overview, "error 525") {
 		t.Error("overview doesn't warn about Cloudflare's 525")
 	}
@@ -47,7 +47,7 @@ func TestSitePagesExplainCloudflare(t *testing.T) {
 	if strings.Contains(siteGet(t, s2, s2.sitePage, site2.ID), "error 525") {
 		t.Error("525 warning for a domain that isn't behind Cloudflare")
 	}
-	if !strings.Contains(siteGet(t, s2, s2.siteSettingsPage, site2.ID), "points at this server") {
+	if !strings.Contains(siteGet(t, s2, s2.siteDomainsPage, site2.ID), "points at this server") {
 		t.Error("plain checklist missing")
 	}
 }

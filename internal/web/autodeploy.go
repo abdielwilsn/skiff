@@ -161,6 +161,10 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		reply(http.StatusOK, "pong")
 		return
+	case "pull_request":
+		code, msg := s.handlePullRequest(site, body)
+		reply(code, msg)
+		return
 	case "push":
 	default:
 		reply(http.StatusOK, "ignored "+event+" event")

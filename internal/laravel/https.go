@@ -140,8 +140,28 @@ func (d *Deployer) EnableHTTPS(ctx context.Context, w io.Writer, site store.Site
 	if err := d.ensureCertbot(ctx, w); err != nil {
 		return err
 	}
+	// certbot handles the site's own domain; its other domains are added to
+	// the certificate afterwards (ApplyAliases), so certbot never rewrites
+	// their server blocks.
+	if len(site.Aliases) > 0 {
+		plain := site
+		plain.Aliases, plain.HTTPS = nil, false
+		if err := d.writeAliasesNginx(ctx, w, plain); err != nil {
+			return err
+		}
+	}
 	if err := d.issueCert(ctx, w, site.Domain, email, NginxConfigPath(site.Domain)); err != nil {
+		if len(site.Aliases) > 0 {
+			_ = d.writeAliasesNginx(ctx, w, site)
+		}
 		return cloudflareCertError(err, cloudflare, site.Domain)
+	}
+	if len(site.Aliases) > 0 {
+		secure := site
+		secure.HTTPS = true
+		if err := d.ApplyAliases(ctx, w, secure, email); err != nil {
+			fmt.Fprintf(w, "\n%s has HTTPS, but the certificate doesn't cover its other domains yet (%v).\nOnce their DNS points here, use \"Renew certificate\" on the site's Domains page.\n", site.Domain, err)
+		}
 	}
 	step(w, "Switching APP_URL to https")
 	if err := d.setAppURLScheme(ctx, w, site, "http", "https"); err != nil {
@@ -247,14 +267,9 @@ service nginx reload`, q(NginxConfigPath(site.Domain)), q(nginxEnabledPath(site.
 	if err := d.run(ctx, w, ng, executor.Options{Stdin: strings.NewReader(NginxConfig(site))}); err != nil {
 		return fmt.Errorf("restore nginx config: %w", err)
 	}
-	if err := d.cacheAssets(ctx, w, site); err != nil {
-		fmt.Fprintf(w, "Couldn't add caching for /build/: %v\n", err)
-	}
-	if site.Octane && site.IsLaravel() {
-		if err := d.setNginxBlock(ctx, w, NginxConfigPath(site.Domain), octaneBegin, octaneEnd, octaneBlock(site), "Octane's routing"); err != nil {
-			fmt.Fprintf(w, "Couldn't restore Octane's routing: %v\n", err)
-		}
-	}
+	plain := site
+	plain.HTTPS = false
+	d.restoreNginxExtras(ctx, w, plain)
 
 	step(w, "Deleting the certificate")
 	if err := d.run(ctx, w, d.deleteCertScript(site.Domain), executor.Options{}); err != nil {

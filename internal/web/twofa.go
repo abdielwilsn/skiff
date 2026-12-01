@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -185,6 +186,7 @@ func (s *Server) login2FASubmit(w http.ResponseWriter, r *http.Request) {
 	u, err := s.st.UserByID(p.userID)
 	if err != nil || u.TOTPSecret == "" || !s.checkCode(u, r.FormValue("code")) {
 		s.limiter.fail(ip)
+		slog.Warn("panel login failed", "ip", ip, "step", "two-factor code")
 		s.twofa.mu.Lock()
 		p.tries++
 		over := p.tries >= pendingTries

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -22,9 +23,13 @@ func (s *Server) saveAppSettings(w http.ResponseWriter, r *http.Request, _ store
 	}
 	start := strings.TrimSpace(r.FormValue("start_command"))
 	out := strings.Trim(strings.TrimSpace(r.FormValue("output_dir")), "/")
+	back := s.processesURL(site) + "#app"
+	if site.IsStatic() {
+		back = s.siteURL(site) + "/settings#app"
+	}
 	fail := func(msg string) {
 		setFlash(w, "err", msg)
-		redirect(w, r, s.siteURL(site)+"#app")
+		redirect(w, r, back)
 	}
 	switch {
 	case site.HasApp() && !laravel.ValidStartCommand(start):
@@ -48,7 +53,7 @@ func (s *Server) saveAppSettings(w http.ResponseWriter, r *http.Request, _ store
 	}
 	if site.DeployedAt == nil {
 		setFlash(w, "ok", "Saved. It's used on the first deploy.")
-		redirect(w, r, s.siteURL(site)+"#app")
+		redirect(w, r, back)
 		return
 	}
 	s.enqueueSiteJob(w, r, site, "app", "Apply app settings for "+site.Domain, func(ctx context.Context, log io.Writer, cur store.Site) error {
@@ -67,7 +72,7 @@ func (s *Server) saveWorkers(w http.ResponseWriter, r *http.Request, _ store.Ses
 	scheduler := r.FormValue("scheduler") == "1"
 	fail := func(msg string) {
 		setFlash(w, "err", msg)
-		redirect(w, r, s.siteURL(site)+"#workers")
+		redirect(w, r, s.processesURL(site)+"#workers")
 	}
 	switch {
 	case !site.IsLaravel():
@@ -86,7 +91,7 @@ func (s *Server) saveWorkers(w http.ResponseWriter, r *http.Request, _ store.Ses
 	}
 	if site.DeployedAt == nil {
 		setFlash(w, "ok", "Saved. Workers and the scheduler start after the first deploy.")
-		redirect(w, r, s.siteURL(site)+"#workers")
+		redirect(w, r, s.processesURL(site)+"#workers")
 		return
 	}
 	s.enqueueSiteJob(w, r, site, "workers", "Update queue workers for "+site.Domain, func(ctx context.Context, log io.Writer, cur store.Site) error {
@@ -123,7 +128,7 @@ func (s *Server) enqueueSiteJob(w http.ResponseWriter, r *http.Request, site sto
 	fn func(ctx context.Context, log io.Writer, cur store.Site) error) {
 	if busy, _ := s.st.HasActiveJob(site.ID); busy {
 		setFlash(w, "err", "Wait for the running job to finish first.")
-		redirect(w, r, s.siteURL(site))
+		redirect(w, r, backTo(r, s.siteURL(site)))
 		return
 	}
 	siteID := site.ID
@@ -175,16 +180,16 @@ func (s *Server) setReverb(w http.ResponseWriter, r *http.Request, _ store.Sessi
 	switch {
 	case !site.IsLaravel():
 		setFlash(w, "err", "Reverb is for Laravel sites.")
-		redirect(w, r, s.siteURL(site))
+		redirect(w, r, s.processesURL(site))
 		return
 	case site.DeployedAt == nil:
 		setFlash(w, "err", "Deploy the site once before turning on Reverb.")
-		redirect(w, r, s.siteURL(site))
+		redirect(w, r, s.processesURL(site))
 		return
 	}
 	if busy, _ := s.st.HasActiveJob(site.ID); busy {
 		setFlash(w, "err", "Wait for the running job to finish first.")
-		redirect(w, r, s.siteURL(site))
+		redirect(w, r, s.processesURL(site))
 		return
 	}
 	siteID := site.ID
@@ -244,15 +249,15 @@ func (s *Server) setOctane(w http.ResponseWriter, r *http.Request, _ store.Sessi
 	switch {
 	case !site.IsLaravel():
 		setFlash(w, "err", "Octane is for Laravel sites.")
-		redirect(w, r, s.siteURL(site))
+		redirect(w, r, s.processesURL(site))
 		return
 	case site.DeployedAt == nil:
 		setFlash(w, "err", "Deploy the site once before turning on Octane.")
-		redirect(w, r, s.siteURL(site))
+		redirect(w, r, s.processesURL(site))
 		return
 	case on && r.FormValue("confirm") != "1":
 		setFlash(w, "err", "Tick the box to confirm your app is ready for Octane.")
-		redirect(w, r, s.siteURL(site)+"#octane")
+		redirect(w, r, s.processesURL(site)+"#octane")
 		return
 	}
 	title := "Turn off Octane for " + site.Domain
@@ -271,4 +276,17 @@ func (s *Server) setOctane(w http.ResponseWriter, r *http.Request, _ store.Sessi
 		}
 		return s.st.SetSiteOctane(cur.ID, on)
 	})
+}
+
+// backTo is the page the form was sent from (same site, panel paths only),
+// or fallback.
+func backTo(r *http.Request, fallback string) string {
+	ref, err := url.Parse(r.Referer())
+	if err != nil || ref.Host != r.Host || !strings.HasPrefix(ref.Path, "/") || strings.HasPrefix(ref.Path, "//") {
+		return fallback
+	}
+	if ref.RawQuery != "" {
+		return ref.Path + "?" + ref.RawQuery
+	}
+	return ref.Path
 }

@@ -12,6 +12,13 @@
   </div>
   <div class="actions">
     <a class="btn" href="/sites/{{$s.ID}}/logs">{{template "i-list"}} Logs</a>
+    {{if and $s.DeployedAt (not $s.InMaintenance)}}
+    <form method="post" action="/sites/{{$s.ID}}/maintenance"
+          data-confirm="Put {{$s.Domain}} into maintenance mode? Visitors get a &quot;back soon&quot; page (HTTP 503) until you bring it back up; you get a link that lets you in meanwhile.">
+      <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="on" value="1">
+      <button class="btn" {{if $d.Busy}}disabled{{end}} title="Show visitors a &quot;back soon&quot; page">{{template "i-tool"}} Maintenance</button>
+    </form>
+    {{end}}
     <form method="post" action="/sites/{{$s.ID}}/deploy">
       <input type="hidden" name="csrf" value="{{$csrf}}">
       <button class="btn primary" {{if $d.Busy}}disabled title="A job is already running"{{end}}>{{template "i-rocket"}} Deploy</button>
@@ -20,7 +27,7 @@
 </div>
 
 {{if $d.Cloudflare}}
-<div class="flash flash-warn">{{template "i-alert"}}<div><strong>{{$s.Domain}} is behind Cloudflare and has no certificate yet</strong>, so visitors on <code>https://</code> get Cloudflare's error 525. <a href="/sites/{{$s.ID}}/settings#https">Enable HTTPS</a> to fix it.</div></div>
+<div class="flash flash-warn">{{template "i-alert"}}<div><strong>{{$s.Domain}} is behind Cloudflare and has no certificate yet</strong>, so visitors on <code>https://</code> get Cloudflare's error 525. <a href="/sites/{{$s.ID}}/domains#https">Enable HTTPS</a> to fix it.</div></div>
 {{end}}
 
 {{if not $s.IsProduction}}{{with .Envs}}{{with index . 0}}
@@ -32,12 +39,12 @@
     <div class="card-body stack">
       <div class="card-title-row"><h2>{{$s.EnvLabel}}</h2>{{if gt (len .Envs) 1}}<a class="link small" href="/sites/{{$s.ID}}/environments">{{len .Envs}} environments</a>{{else}}<a class="link small" href="/sites/{{$s.ID}}/environments#new">Add staging</a>{{end}}</div>
       <dl class="facts">
-        <div><dt>Domain</dt><dd>{{if $s.HTTPS}}{{template "i-lock"}}{{else}}{{template "i-globe"}}{{end}}<a href="{{$s.Scheme}}://{{$s.Domain}}" target="_blank" rel="noopener noreferrer">{{$s.Domain}}</a></dd></div>
+        <div><dt>Domain</dt><dd>{{if $s.HTTPS}}{{template "i-lock"}}{{else}}{{template "i-globe"}}{{end}}<a href="{{$s.Scheme}}://{{$s.Domain}}" target="_blank" rel="noopener noreferrer">{{$s.Domain}}</a>{{with $s.Aliases}} <a class="badge" href="/sites/{{$s.ID}}/domains" title="Other domains">+{{len .}}</a>{{end}}</dd></div>
         <div><dt>Status</dt><dd>{{template "status" $s.Status}}</dd></div>
         <div><dt>Source</dt><dd>{{template "i-github"}}<a href="https://github.com/{{$s.Repo}}" target="_blank" rel="noopener noreferrer">{{$s.Repo}}</a></dd></div>
         <div><dt>Branch</dt><dd>{{template "i-branch"}}<span class="mono">{{$s.Branch}}</span></dd></div>
         <div><dt>Push to deploy</dt><dd>{{if $s.AutoDeploy}}{{template "i-zap"}} On{{else}}<a href="/sites/{{$s.ID}}/settings#autodeploy">Off</a>{{end}}</dd></div>
-        <div><dt>HTTPS</dt><dd>{{if $s.HTTPS}}{{template "i-lock"}} Let's Encrypt{{else}}<a href="/sites/{{$s.ID}}/settings#https">Off</a>{{end}}</dd></div>
+        <div><dt>HTTPS</dt><dd>{{if $s.HTTPS}}{{template "i-lock"}} Let's Encrypt{{else}}<a href="/sites/{{$s.ID}}/domains#https">Off</a>{{end}}</dd></div>
       </dl>
     </div>
   </section>
@@ -103,6 +110,20 @@
           </form>
           {{end}}
         </dd>
+        <dt>Search</dt>
+        <dd>
+          {{if $s.Search}}<span class="row">{{template "i-search"}} {{if eq $s.Search "meilisearch"}}Meilisearch{{else}}Typesense{{end}} <span class="subtle">· own key, prefix <code>{{$d.RedisPrefix}}</code></span></span>
+          {{else if not (or (index $d.SearchReady "meilisearch") (index $d.SearchReady "typesense"))}}<a class="link" href="/databases#search">Install Meilisearch or Typesense</a>
+          {{else if not $s.DeployedAt}}<span class="muted">Deploy first</span>
+          {{else}}
+          <form method="post" action="/sites/{{$s.ID}}/search" class="inline-form"
+                data-confirm="Give {{$s.Domain}} its own search key (limited to indexes starting with {{$d.RedisPrefix}}) and write it into .env{{if $s.IsLaravel}} for Laravel Scout{{end}}?">
+            <input type="hidden" name="csrf" value="{{$csrf}}">
+            {{if index $d.SearchReady "meilisearch"}}<button class="btn small" name="engine" value="meilisearch">Use Meilisearch</button>{{end}}
+            {{if index $d.SearchReady "typesense"}}<button class="btn small" name="engine" value="typesense">Use Typesense</button>{{end}}
+          </form>
+          {{end}}
+        </dd>
         {{end}}
         <dt>Directory</dt>
         <dd><code>{{$d.Path}}</code></dd>
@@ -113,130 +134,35 @@
   </section>
 </div>
 
-{{if $s.IsLaravel}}
-<section class="section" id="workers">
-  <form method="post" action="/sites/{{$s.ID}}/workers" class="card">
-    <input type="hidden" name="csrf" value="{{$csrf}}">
-    <div class="card-body stack">
-      <div class="card-title-row">
-        <h2>Queue workers &amp; scheduler</h2>
-        {{if $s.DeployedAt}}{{if gt $s.WorkerCount 0}}<span class="status {{if eq $d.Process.WorkersRunning $s.WorkerCount}}tone-ok{{else}}tone-err{{end}}"><i></i>{{$d.Process.WorkersRunning}}/{{$s.WorkerCount}} workers running</span>{{end}}{{end}}
-      </div>
-      <p class="muted">Workers run <code>php artisan queue:work</code> as background services that restart if they crash and are restarted on every deploy. The scheduler runs <code>php artisan schedule:run</code> every minute.</p>
-      <div class="form-grid">
-        <label>Worker processes
-          <input type="number" name="workers" min="0" max="{{$d.MaxWorkers}}" value="{{$s.WorkerCount}}">
-          <span class="field-hint">0 turns workers off.</span>
-        </label>
-        <label><span>Options for <code>queue:work</code></span>
-          <input name="options" value="{{$s.WorkerOptions}}" placeholder="--queue=high,default --tries=3 --timeout=90" spellcheck="false" autocomplete="off">
-          <span class="field-hint">Optional connection first, e.g. <code>redis --queue=emails</code>.</span>
-        </label>
-      </div>
-      <label class="check">
-        <input type="checkbox" name="scheduler" value="1" {{if $s.Scheduler}}checked{{end}}>
-        <span>Run the scheduler every minute
-          <span class="field-hint">For tasks defined in <code>routes/console.php</code> with <code>Schedule::</code>.{{if $s.DeployedAt}}{{if $s.Scheduler}} Currently {{if $d.Process.SchedulerEnabled}}active{{else}}not running{{end}}.{{end}}{{end}}</span>
-        </span>
-      </label>
-    </div>
-    <div class="card-footer">
-      <span>Output goes to <a href="/sites/{{$s.ID}}/logs">Logs</a>.</span>
-      <div class="actions">
-        {{if and $s.DeployedAt (gt $s.WorkerCount 0)}}<button class="btn ghost" formaction="/sites/{{$s.ID}}/restart" {{if $d.Busy}}disabled{{end}}>Restart workers</button>{{end}}
-        <button class="btn primary" {{if $d.Busy}}disabled{{end}}>Save</button>
-      </div>
-    </div>
-  </form>
-</section>
-
-<section class="section" id="reverb">
-  <form method="post" action="/sites/{{$s.ID}}/reverb" class="card">
-    <input type="hidden" name="csrf" value="{{$csrf}}">
-    <input type="hidden" name="on" value="{{if $s.Reverb}}0{{else}}1{{end}}">
-    <div class="card-body stack">
-      <div class="card-title-row">
-        <h2>Reverb (websockets)</h2>
-        {{if $s.Reverb}}{{if eq $d.Process.Reverb "active"}}<span class="status tone-ok"><i></i>Running</span>{{else if $d.Process.Reverb}}<span class="status tone-err"><i></i>{{$d.Process.Reverb}}</span>{{end}}{{end}}
-      </div>
-      {{if $s.Reverb}}
-      <p class="muted"><a href="https://laravel.com/docs/reverb" target="_blank" rel="noopener noreferrer">Laravel Reverb</a> runs as a background service on port {{$s.ReverbPort}}, restarted on every deploy. Browsers connect to <code>{{if $s.HTTPS}}wss{{else}}ws{{end}}://{{$s.Domain}}/app/…</code>, which Nginx passes to it, along with the <code>/apps/…</code> API your app sends events to. <code>REVERB_HOST</code>, <code>REVERB_PORT</code> and <code>REVERB_SCHEME</code> in <code>.env</code> point at {{$s.Domain}}.</p>
-      {{else}}
-      <p class="muted">Run <a href="https://laravel.com/docs/reverb" target="_blank" rel="noopener noreferrer">Laravel Reverb</a> for real-time broadcasting on this site's own domain. Your app needs Reverb installed (<code>php artisan install:broadcasting --reverb</code>). Skiff fills in the <code>REVERB_</code> settings in <code>.env</code> and deploys again so the front end connects to it.</p>
-      {{end}}
-    </div>
-    <div class="card-footer">
-      <span>{{if $s.Reverb}}Output goes to <a href="/sites/{{$s.ID}}/logs">Logs</a>.{{else if not $s.DeployedAt}}Deploy the site first.{{else}}Runs as a job.{{end}}</span>
-      <div class="actions">
-        <button class="btn {{if not $s.Reverb}}primary{{end}}" {{if or $d.Busy (not $s.DeployedAt)}}disabled{{end}}>{{if $s.Reverb}}Turn off Reverb{{else}}Turn on Reverb{{end}}</button>
-      </div>
-    </div>
-  </form>
-</section>
-
-<section class="section" id="octane">
-  <form method="post" action="/sites/{{$s.ID}}/octane" class="card">
-    <input type="hidden" name="csrf" value="{{$csrf}}">
-    <input type="hidden" name="on" value="{{if $s.Octane}}0{{else}}1{{end}}">
-    <div class="card-body stack">
-      <div class="card-title-row">
-        <h2>Octane</h2>
-        {{if $s.Octane}}{{if eq $d.Process.Octane "active"}}<span class="status tone-ok"><i></i>Running</span>{{else if $d.Process.Octane}}<span class="status tone-err"><i></i>{{$d.Process.Octane}} · PHP-FPM is serving</span>{{end}}{{else}}<span class="badge">Off</span>{{end}}
-      </div>
-      {{if $s.Octane}}
-      <p class="muted"><a href="https://laravel.com/docs/octane" target="_blank" rel="noopener noreferrer">Laravel Octane</a> (FrankenPHP) answers this site's PHP requests on port {{$s.OctanePort}}, keeping the app booted between requests. It restarts on every deploy, rollback, <code>.env</code> save and command. Whenever it's restarting or down, PHP-FPM answers instead, so the site stays up. Nginx still serves static files.</p>
-      {{else}}
-      <p class="muted"><a href="https://laravel.com/docs/octane" target="_blank" rel="noopener noreferrer">Laravel Octane</a> boots your app once and keeps it in memory, so requests skip Laravel's startup: often 2–5× faster, most noticeably for APIs. It changes how your app runs, so it's off unless you turn it on. Check first:</p>
-      <ul class="checklist">
-        <li>{{template "i-check"}}<span>Octane is installed in the app: <code>composer require laravel/octane</code>, then <code>php artisan octane:install --server=frankenphp</code>, committed and deployed.</span></li>
-        <li>{{template "i-alert"}}<span>Nothing keeps request data between requests: static properties, singletons holding the current user, arrays that keep growing. Test on staging first.</span></li>
-        <li>{{template "i-alert"}}<span>The app trusts Skiff's Nginx as a proxy (<code>trustProxies(at: '127.0.0.1')</code> in <code>bootstrap/app.php</code>), so it sees HTTPS and visitors' IP addresses.</span></li>
-        <li>{{template "i-check"}}<span>FrankenPHP runs its own build of PHP (the latest version, with the common extensions), not PHP {{$s.PHPVersion}}. Queue workers, the scheduler and commands keep using PHP {{$s.PHPVersion}}.</span></li>
-      </ul>
-      <label class="check">
-        <input type="checkbox" name="confirm" value="1" required>
-        <span>My app is ready for Octane</span>
-      </label>
-      {{end}}
-    </div>
-    <div class="card-footer">
-      <span>{{if $s.Octane}}Turning it off sends requests back to PHP-FPM straight away.{{else if not $s.DeployedAt}}Deploy the site first.{{else}}PHP-FPM stays set up as the fallback.{{end}}</span>
-      <div class="actions">
-        <button class="btn {{if not $s.Octane}}primary{{end}}" {{if or $d.Busy (not $s.DeployedAt)}}disabled{{end}}>{{if $s.Octane}}Turn off Octane{{else}}Turn on Octane{{end}}</button>
-      </div>
-    </div>
-  </form>
-</section>
-{{else}}
-<section class="section" id="app">
-  <form method="post" action="/sites/{{$s.ID}}/app" class="card">
-    <input type="hidden" name="csrf" value="{{$csrf}}">
-    <div class="card-body stack">
-      <h2>{{if $s.HasApp}}App process{{else}}Static output{{end}}</h2>
+{{if not $s.IsStatic}}
+<section class="section">
+  <div class="section-head"><h2>Processes</h2><a class="link small" href="/sites/{{$s.ID}}/processes">Manage processes</a></div>
+  <div class="card">
+    <ul class="list proc-list">
       {{if $s.HasApp}}
-      {{if $s.IsPython}}
-      <p class="muted">Skiff runs this command in the live release as a background service (restarted if it crashes and after every deploy) with the release's <code>.venv</code> first on <code>PATH</code>, <code>PORT={{$s.Port}}</code> and <code>HOST=127.0.0.1</code>, plus your <code>.env</code>. <code>$WSGI_MODULE</code> is set to the folder with <code>wsgi.py</code>. Nginx forwards <code>{{$s.Domain}}</code> to it and serves <code>/static/</code> from <code>staticfiles/</code>. For Django, add <code>{{$s.Domain}}</code> to <code>ALLOWED_HOSTS</code>. If a new release doesn't start, the previous one is put back automatically.</p>
-      {{else}}
-      <p class="muted">Skiff runs this command in the live release as a background service (restarted if it crashes and after every deploy) with <code>PORT={{$s.Port}}</code>, <code>HOST=127.0.0.1</code> and <code>NODE_ENV=production</code>, plus your <code>.env</code>. Nginx forwards <code>{{$s.Domain}}</code> to it. If a new release doesn't start, the previous one is put back automatically.</p>
+      <li class="list-row"><div class="list-main"><div class="list-title">App server</div><div class="list-sub mono">{{$s.StartCommand}}</div></div>
+        <div class="list-side">{{if not $s.DeployedAt}}<span class="muted">After the first deploy</span>{{else if eq $d.Process.App "active"}}<span class="status tone-ok"><i></i>Running · port {{$s.Port}}</span>{{else if $d.Process.App}}<span class="status tone-err"><i></i>{{$d.Process.App}}</span>{{end}}</div></li>
       {{end}}
-      <label>Start command
-        <input name="start_command" value="{{$s.StartCommand}}" required spellcheck="false" autocomplete="off">
-      </label>
-      {{else}}
-      <p class="muted">Nginx serves this folder from the live release; unknown paths fall back to <code>index.html</code> for single-page apps.</p>
-      <label>Output folder
-        <input name="output_dir" value="{{$s.OutputDir}}" required spellcheck="false" autocomplete="off">
-      </label>
+      {{if $s.IsLaravel}}
+      <li class="list-row"><div class="list-main"><div class="list-title">Queue workers</div><div class="list-sub">{{if gt $s.WorkerCount 0}}<code>queue:work {{$s.WorkerOptions}}</code>{{else}}Off{{end}}</div></div>
+        <div class="list-side">{{if and $s.DeployedAt (gt $s.WorkerCount 0)}}<span class="status {{if eq $d.Process.WorkersRunning $s.WorkerCount}}tone-ok{{else}}tone-err{{end}}"><i></i>{{$d.Process.WorkersRunning}}/{{$s.WorkerCount}} running</span>{{else}}<a class="link small" href="/sites/{{$s.ID}}/processes#workers">Set up</a>{{end}}</div></li>
+      <li class="list-row"><div class="list-main"><div class="list-title">Scheduler</div><div class="list-sub">{{if $s.Scheduler}}<code>schedule:run</code> every minute{{else}}Off{{end}}</div></div>
+        <div class="list-side">{{if and $s.DeployedAt $s.Scheduler}}<span class="status {{if $d.Process.SchedulerEnabled}}tone-ok{{else}}tone-err{{end}}"><i></i>{{if $d.Process.SchedulerEnabled}}Active{{else}}Not running{{end}}</span>{{else if not $s.Scheduler}}<a class="link small" href="/sites/{{$s.ID}}/processes#workers">Turn on</a>{{end}}</div></li>
       {{end}}
-    </div>
-    <div class="card-footer">
-      <span>{{if $s.HasApp}}Saving restarts the app.{{else}}Saving updates Nginx right away.{{end}}</span>
-      <div class="actions">
-        {{if and $s.HasApp $s.DeployedAt}}<button class="btn ghost" formaction="/sites/{{$s.ID}}/restart" {{if $d.Busy}}disabled{{end}}>Restart</button>{{end}}
-        <button class="btn primary" {{if $d.Busy}}disabled{{end}}>Save</button>
-      </div>
-    </div>
-  </form>
+      {{range $s.Daemons}}
+      <li class="list-row"><div class="list-main"><div class="list-title">{{.Name}} <span class="badge">daemon</span></div><div class="list-sub mono truncate">{{.Command}}</div></div>
+        <div class="list-side">{{if $s.DeployedAt}}{{$n := index $d.DaemonsRunning .Name}}<span class="status {{if eq $n .Processes}}tone-ok{{else}}tone-err{{end}}"><i></i>{{$n}}/{{.Processes}} running</span>{{end}}</div></li>
+      {{end}}
+      {{if $s.IsLaravel}}
+      {{if $s.Reverb}}<li class="list-row"><div class="list-main"><div class="list-title">Reverb</div><div class="list-sub">Websockets on {{$s.Domain}}</div></div>
+        <div class="list-side">{{if eq $d.Process.Reverb "active"}}<span class="status tone-ok"><i></i>Running</span>{{else if $d.Process.Reverb}}<span class="status tone-err"><i></i>{{$d.Process.Reverb}}</span>{{end}}</div></li>{{end}}
+      {{if $s.Octane}}<li class="list-row"><div class="list-main"><div class="list-title">Octane</div><div class="list-sub">FrankenPHP, PHP-FPM as the fallback</div></div>
+        <div class="list-side">{{if eq $d.Process.Octane "active"}}<span class="status tone-ok"><i></i>Running</span>{{else if $d.Process.Octane}}<span class="status tone-err"><i></i>{{$d.Process.Octane}} · PHP-FPM is serving</span>{{end}}</div></li>{{end}}
+      {{end}}
+      {{if and (not $s.HasApp) (not $s.IsLaravel) (not $s.Daemons)}}<li class="list-empty">Nothing else runs for this site.</li>{{end}}
+    </ul>
+    <div class="card-footer"><span>{{if $s.IsLaravel}}Add Horizon, Pulse or any other command as a daemon; turn on Reverb or Octane.{{else}}Keep workers or other commands running as daemons.{{end}}</span><a class="btn small" href="/sites/{{$s.ID}}/processes">Manage {{template "i-arrow"}}</a></div>
+  </div>
 </section>
 {{end}}
 

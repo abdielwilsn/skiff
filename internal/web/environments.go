@@ -173,30 +173,23 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request, sess 
 	case !validBranch(d.Branch):
 		d.Error = "That branch name is not valid."
 	default:
-		d.Error = s.oldDomainInUse(r.Context(), d.Domain)
+		d.Error = s.domainTaken(r.Context(), d.Domain)
 	}
 	var env store.Site
+	var jobID int64
 	if d.Error == "" {
-		env = store.Site{
-			Domain: d.Domain, Repo: prod.Repo, Branch: d.Branch,
-			PHPVersion: prod.PHPVersion, NodeVersion: prod.NodeVersion, PythonVersion: prod.PythonVersion,
-			DeployScript: prod.DeployScript, Kind: prod.Kind,
-			StartCommand: prod.StartCommand, OutputDir: prod.OutputDir,
-			WorkerCount: prod.WorkerCount, WorkerOptions: prod.WorkerOptions, Scheduler: prod.Scheduler,
-			Environment: d.Name, ParentID: prod.ID,
-		}
-		id, err := s.st.CreateSite(env)
+		var err error
+		env, jobID, err = s.newEnvironment(prod, d.Name, d.Domain, d.Branch, d.CopyEnv, "new "+d.Name+" environment")
 		switch {
 		case errors.Is(err, store.ErrDuplicate):
 			d.Error = "A site for " + d.Domain + " already exists."
 		case err != nil:
 			s.serverError(w, err)
 			return
-		default:
-			env.ID = id
 		}
 	}
 	if d.Error != "" {
+		var err error
 		d, err = s.environmentsData(r.Context(), site, d)
 		if err != nil {
 			s.serverError(w, err)
@@ -205,6 +198,27 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request, sess 
 		s.render(w, r, "site_environments", http.StatusUnprocessableEntity, sitePageFor(sess, site, "environments", "Environments", d))
 		return
 	}
+	setFlash(w, "ok", "Created the "+env.Environment+" environment. Deploying "+env.Branch+" to "+env.Domain+" now.")
+	redirect(w, r, "/jobs/"+strconv.FormatInt(jobID, 10))
+}
+
+// newEnvironment creates another environment of prod (its own site, branch,
+// domain, database and Redis prefix), optionally with a copy of prod's .env,
+// and queues its first deploy.
+func (s *Server) newEnvironment(prod store.Site, name, domain, branch string, copyEnv bool, reason string) (store.Site, int64, error) {
+	env := store.Site{
+		Domain: domain, Repo: prod.Repo, Branch: branch,
+		PHPVersion: prod.PHPVersion, NodeVersion: prod.NodeVersion, PythonVersion: prod.PythonVersion,
+		DeployScript: prod.DeployScript, Kind: prod.Kind,
+		StartCommand: prod.StartCommand, OutputDir: prod.OutputDir,
+		WorkerCount: prod.WorkerCount, WorkerOptions: prod.WorkerOptions, Scheduler: prod.Scheduler,
+		Environment: name, ParentID: prod.ID,
+	}
+	id, err := s.st.CreateSite(env)
+	if err != nil {
+		return env, 0, err
+	}
+	env.ID = id
 
 	// A site whose database Skiff manages gets a separate one, so the
 	// environment's migrations and test data never touch production's.
@@ -212,38 +226,29 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request, sess 
 	if pdb, err := s.st.DatabaseForSite(prod.ID); err == nil && s.engineInstalled(pdb.Engine) {
 		db, err := s.newDatabaseRecord(pdb.Engine, laravel.DBNameFor(env.Domain), &env.ID)
 		if err != nil {
-			s.serverError(w, err)
-			return
+			return env, 0, err
 		}
 		ownDB = db.Name
 	}
 	// Redis too: the environment gets its own key prefix on its first deploy.
 	if prod.Redis && s.redisPassword() != "" {
 		if err := s.st.SetSiteRedis(env.ID, true); err != nil {
-			s.serverError(w, err)
-			return
+			return env, 0, err
 		}
 		env.Redis = true
 	}
-
-	if d.CopyEnv {
+	if copyEnv {
 		envID, prodID := env.ID, prod.ID
 		_, err := s.runner.Enqueue(&envID, "env", "Copy "+prod.Domain+"'s environment variables to "+env.Domain,
 			func(ctx context.Context, log io.Writer) error {
 				return s.copyEnvironment(ctx, log, prodID, envID, ownDB)
 			}, nil)
 		if err != nil {
-			s.serverError(w, err)
-			return
+			return env, 0, err
 		}
 	}
-	jobID, err := s.startDeploy(env, "new "+env.Environment+" environment")
-	if err != nil {
-		s.serverError(w, err)
-		return
-	}
-	setFlash(w, "ok", "Created the "+env.Environment+" environment. Deploying "+env.Branch+" to "+env.Domain+" now.")
-	redirect(w, r, "/jobs/"+strconv.FormatInt(jobID, 10))
+	jobID, err := s.startDeploy(env, reason)
+	return env, jobID, err
 }
 
 // copyEnvironment seeds a new environment's .env from production's, with

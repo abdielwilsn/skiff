@@ -208,6 +208,17 @@ func CreatePushHook(ctx context.Context, token, repo, url, secret string) (int64
 	return out.ID, nil
 }
 
+// SetHookEvents changes which events a webhook sends ("push",
+// "pull_request").
+func SetHookEvents(ctx context.Context, token, repo string, id int64, events []string) error {
+	return call(ctx, http.MethodPatch, token, fmt.Sprintf("/repos/%s/hooks/%d", repo, id), map[string]any{"events": events, "active": true}, nil)
+}
+
+// Comment adds a comment to an issue or pull request.
+func Comment(ctx context.Context, token, repo string, number int, body string) error {
+	return call(ctx, http.MethodPost, token, fmt.Sprintf("/repos/%s/issues/%d/comments", repo, number), map[string]string{"body": body}, nil)
+}
+
 // DeleteHook removes a webhook. A hook that is already gone is not an error.
 func DeleteHook(ctx context.Context, token, repo string, id int64) error {
 	err := call(ctx, http.MethodDelete, token, fmt.Sprintf("/repos/%s/hooks/%d", repo, id), nil, nil)

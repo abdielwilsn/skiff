@@ -4,7 +4,7 @@ A tiny, self-hosted server panel for Laravel, JavaScript and Python apps, in the
 Install it on a fresh Ubuntu VPS, connect GitHub, pick a repository, and Skiff
 clones it, installs dependencies, and serves it with Nginx + PHP-FPM.
 
-- **One static binary** (~13 MB), no runtime dependencies. Idles at ~16 MB RAM.
+- **One static binary** (~15 MB), no runtime dependencies. Idles at ~16 MB RAM.
 - **SQLite** for state, so there's no database server to run.
 - **Server-rendered UI** embedded in the binary: no Node, no build step.
 - Built for the smallest servers: PHP-FPM uses `ondemand` workers, jobs run one
@@ -56,6 +56,10 @@ Then in the panel:
    `https://github.com/settings/connections/applications/<client id>` and press
    **Grant** (or **Request**) next to the organization.
 5. **Repositories → Deploy**: pick a branch and a domain (or the server's IP).
+6. **Security**: turn on the firewall, brute-force protection (fail2ban) and
+   automatic security updates.
+7. **Notifications**: email, Slack, Discord, Telegram or a webhook, for failed
+   deploys and backups, a full disk or a stopped process.
 
 ## What a deploy does
 

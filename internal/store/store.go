@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -86,6 +87,21 @@ var migrations = []string{
 	`ALTER TABLE sessions ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE sites ADD COLUMN reverb INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE sites ADD COLUMN octane INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sites ADD COLUMN aliases TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sites ADD COLUMN daemons TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sites ADD COLUMN maintenance TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sites ADD COLUMN search TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sites ADD COLUMN crons TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sites ADD COLUMN protect TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sites ADD COLUMN previews TEXT NOT NULL DEFAULT ''`,
+	`CREATE TABLE env_versions (
+		id         INTEGER PRIMARY KEY,
+		site_id    INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+		content    TEXT NOT NULL,
+		note       TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL
+	)`,
+	`CREATE INDEX env_versions_site ON env_versions(site_id, id DESC)`,
 }
 
 const schemaV1 = `
@@ -479,8 +495,124 @@ type Site struct {
 	// OctanePort(), with PHP-FPM as the fallback. Off unless turned on.
 	Octane bool
 
+	// Aliases are extra domains: served as the site, or redirected to it.
+	Aliases []Alias
+
+	// Daemons are extra long-running commands (Horizon, a Node worker…)
+	// supervised like queue workers.
+	Daemons []Daemon
+
+	// Maintenance is the bypass secret while the site is in maintenance
+	// mode; "" when it isn't.
+	Maintenance string
+
+	// Search is the search engine the site's .env points at: "",
+	// SearchMeilisearch or SearchTypesense.
+	Search string
+
+	// Crons are scheduled commands (systemd timers).
+	Crons []Cron
+
+	// Protect, when set, asks visitors for a password (staging, previews).
+	Protect *Protect
+
+	// Previews is the domain pull request previews go under: PR 42 is
+	// served at pr-42.<Previews>. "" = no previews.
+	Previews string
+
 	CreatedAt  time.Time
 	DeployedAt *time.Time
+}
+
+// Alias is another domain for a site.
+type Alias struct {
+	Domain   string `json:"domain"`
+	Redirect bool   `json:"redirect,omitempty"` // 301 to the site's domain, instead of serving it
+}
+
+// Daemon is a command kept running for a site, Processes copies of it.
+type Daemon struct {
+	Name      string `json:"name"`
+	Command   string `json:"command"`
+	Processes int    `json:"processes"`
+}
+
+// Cron is a command run on a schedule.
+type Cron struct {
+	Name     string `json:"name"`
+	Schedule string `json:"schedule"` // cron syntax ("*/5 * * * *") or @hourly, @daily…
+	Command  string `json:"command"`
+}
+
+// Protect is a site's password protection.
+type Protect struct {
+	Username string   `json:"username"`
+	Hash     string   `json:"hash"`          // bcrypt
+	AllowIPs []string `json:"ips,omitempty"` // addresses or ranges that skip the password
+}
+
+// PreviewPR is the pull request number of a preview environment, or 0.
+func (x Site) PreviewPR() int {
+	if x.ParentID == 0 || !strings.HasPrefix(x.Environment, "pr-") {
+		return 0
+	}
+	n := 0
+	for _, c := range x.Environment[3:] {
+		if c < '0' || c > '9' {
+			return 0
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+// Search engines a site can use.
+const (
+	SearchMeilisearch = "meilisearch"
+	SearchTypesense   = "typesense"
+)
+
+// ServedAliases are the aliases that serve the site (not redirects).
+func (x Site) ServedAliases() []string {
+	var out []string
+	for _, a := range x.Aliases {
+		if !a.Redirect {
+			out = append(out, a.Domain)
+		}
+	}
+	return out
+}
+
+// RedirectAliases are the aliases that redirect to the site's domain.
+func (x Site) RedirectAliases() []string {
+	var out []string
+	for _, a := range x.Aliases {
+		if a.Redirect {
+			out = append(out, a.Domain)
+		}
+	}
+	return out
+}
+
+// AllDomains is the site's domain followed by its aliases.
+func (x Site) AllDomains() []string {
+	out := []string{x.Domain}
+	for _, a := range x.Aliases {
+		out = append(out, a.Domain)
+	}
+	return out
+}
+
+// InMaintenance reports whether the site is in maintenance mode.
+func (x Site) InMaintenance() bool { return x.Maintenance != "" }
+
+// DaemonProcesses is how many daemon processes the site runs in all.
+func (x Site) DaemonProcesses() int {
+	n := 0
+	for _, d := range x.Daemons {
+		n += d.Processes
+	}
+	return n
 }
 
 func (x Site) IsLaravel() bool { return x.Kind == "" || x.Kind == KindLaravel }
@@ -542,7 +674,7 @@ func (x Site) Scheme() string {
 	return "http"
 }
 
-const siteCols = `id, domain, repo, branch, php_version, node_version, auto_deploy, hook_secret, hook_id, deploy_script, status, https, kind, start_command, port, output_dir, worker_count, worker_options, scheduler, python_version, environment, parent_id, redis, reverb, octane, created_at, deployed_at`
+const siteCols = `id, domain, repo, branch, php_version, node_version, auto_deploy, hook_secret, hook_id, deploy_script, status, https, kind, start_command, port, output_dir, worker_count, worker_options, scheduler, python_version, environment, parent_id, redis, reverb, octane, aliases, daemons, maintenance, search, crons, protect, previews, created_at, deployed_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -550,10 +682,25 @@ func scanSite(row scanner) (Site, error) {
 	var x Site
 	var created int64
 	var deployed sql.NullInt64
+	var aliases, daemons, crons, protect string
 	err := row.Scan(&x.ID, &x.Domain, &x.Repo, &x.Branch, &x.PHPVersion, &x.NodeVersion, &x.AutoDeploy, &x.HookSecret, &x.HookID, &x.DeployScript, &x.Status, &x.HTTPS,
-		&x.Kind, &x.StartCommand, &x.Port, &x.OutputDir, &x.WorkerCount, &x.WorkerOptions, &x.Scheduler, &x.PythonVersion, &x.Environment, &x.ParentID, &x.Redis, &x.Reverb, &x.Octane, &created, &deployed)
+		&x.Kind, &x.StartCommand, &x.Port, &x.OutputDir, &x.WorkerCount, &x.WorkerOptions, &x.Scheduler, &x.PythonVersion, &x.Environment, &x.ParentID, &x.Redis, &x.Reverb, &x.Octane,
+		&aliases, &daemons, &x.Maintenance, &x.Search, &crons, &protect, &x.Previews, &created, &deployed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, ErrNotFound
+	}
+	if aliases != "" {
+		_ = json.Unmarshal([]byte(aliases), &x.Aliases)
+	}
+	if daemons != "" {
+		_ = json.Unmarshal([]byte(daemons), &x.Daemons)
+	}
+	if crons != "" {
+		_ = json.Unmarshal([]byte(crons), &x.Crons)
+	}
+	if protect != "" {
+		x.Protect = &Protect{}
+		_ = json.Unmarshal([]byte(protect), x.Protect)
 	}
 	x.CreatedAt = time.Unix(created, 0)
 	x.DeployedAt = optTime(deployed)
@@ -659,6 +806,133 @@ func (s *Store) ChildCount(id int64) (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM sites WHERE parent_id = ?`, id).Scan(&n)
 	return n, err
+}
+
+// SetSiteAliases replaces a site's aliases.
+func (s *Store) SetSiteAliases(id int64, aliases []Alias) error {
+	return s.setJSON(id, "aliases", aliases, len(aliases) == 0)
+}
+
+// SetSiteDaemons replaces a site's daemons.
+func (s *Store) SetSiteDaemons(id int64, daemons []Daemon) error {
+	return s.setJSON(id, "daemons", daemons, len(daemons) == 0)
+}
+
+// SetSiteCrons replaces a site's cron jobs.
+func (s *Store) SetSiteCrons(id int64, crons []Cron) error {
+	return s.setJSON(id, "crons", crons, len(crons) == 0)
+}
+
+// SetSiteProtect sets (nil: removes) a site's password protection.
+func (s *Store) SetSiteProtect(id int64, p *Protect) error {
+	return s.setJSON(id, "protect", p, p == nil)
+}
+
+// SetSitePreviews sets the domain pull request previews go under ("" = off).
+func (s *Store) SetSitePreviews(id int64, domain string) error {
+	_, err := s.db.Exec(`UPDATE sites SET previews = ? WHERE id = ?`, domain, id)
+	return err
+}
+
+// EnvVersion is a saved copy of a site's .env.
+type EnvVersion struct {
+	ID        int64
+	SiteID    int64
+	Content   string
+	Note      string
+	CreatedAt time.Time
+}
+
+// EnvVersionsKept is how many versions of each site's .env are kept.
+const EnvVersionsKept = 30
+
+// AddEnvVersion records a version of a site's .env, unless it's the same as
+// the latest, and drops the oldest beyond EnvVersionsKept.
+func (s *Store) AddEnvVersion(siteID int64, content, note string) (bool, error) {
+	if latest, err := s.EnvVersions(siteID, 1); err == nil && len(latest) == 1 && latest[0].Content == content {
+		return false, nil
+	}
+	if _, err := s.db.Exec(`INSERT INTO env_versions(site_id, content, note, created_at) VALUES(?,?,?,?)`, siteID, content, note, now()); err != nil {
+		return false, err
+	}
+	_, err := s.db.Exec(`DELETE FROM env_versions WHERE site_id = ? AND id NOT IN (SELECT id FROM env_versions WHERE site_id = ? ORDER BY id DESC LIMIT ?)`, siteID, siteID, EnvVersionsKept)
+	return true, err
+}
+
+// EnvVersions lists a site's .env versions, newest first.
+func (s *Store) EnvVersions(siteID int64, limit int) ([]EnvVersion, error) {
+	rows, err := s.db.Query(`SELECT id, site_id, content, note, created_at FROM env_versions WHERE site_id = ? ORDER BY id DESC LIMIT ?`, siteID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EnvVersion
+	for rows.Next() {
+		var v EnvVersion
+		var created int64
+		if err := rows.Scan(&v.ID, &v.SiteID, &v.Content, &v.Note, &created); err != nil {
+			return nil, err
+		}
+		v.CreatedAt = time.Unix(created, 0)
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// EnvVersion returns one version of a site's .env.
+func (s *Store) EnvVersion(siteID, id int64) (EnvVersion, error) {
+	var v EnvVersion
+	var created int64
+	err := s.db.QueryRow(`SELECT id, site_id, content, note, created_at FROM env_versions WHERE site_id = ? AND id = ?`, siteID, id).
+		Scan(&v.ID, &v.SiteID, &v.Content, &v.Note, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return v, ErrNotFound
+	}
+	v.CreatedAt = time.Unix(created, 0)
+	return v, err
+}
+
+func (s *Store) setJSON(id int64, col string, v any, empty bool) error {
+	val := ""
+	if !empty {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		val = string(b)
+	}
+	_, err := s.db.Exec(`UPDATE sites SET `+col+` = ? WHERE id = ?`, val, id)
+	return err
+}
+
+// SetSiteMaintenance records the site's maintenance bypass secret ("" = the
+// site is up).
+func (s *Store) SetSiteMaintenance(id int64, secret string) error {
+	_, err := s.db.Exec(`UPDATE sites SET maintenance = ? WHERE id = ?`, secret, id)
+	return err
+}
+
+// SetSiteSearch records which search engine a site's .env points at.
+func (s *Store) SetSiteSearch(id int64, engine string) error {
+	_, err := s.db.Exec(`UPDATE sites SET search = ? WHERE id = ?`, engine, id)
+	return err
+}
+
+// DomainOwner returns the site that uses domain, as its domain or one of its
+// aliases.
+func (s *Store) DomainOwner(domain string) (Site, bool, error) {
+	sites, err := s.Sites()
+	if err != nil {
+		return Site{}, false, err
+	}
+	for _, x := range sites {
+		for _, d := range x.AllDomains() {
+			if d == domain {
+				return x, true, nil
+			}
+		}
+	}
+	return Site{}, false, nil
 }
 
 // SetSiteOctane records whether a site serves PHP through Laravel Octane.

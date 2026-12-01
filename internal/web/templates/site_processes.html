@@ -1,0 +1,340 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$s := $d.Site}}
+{{$csrf := .CSRF}}
+<div class="page-head">
+  <div>
+    <h1>Processes</h1>
+    <p class="page-sub">What keeps running for <strong>{{$s.Domain}}</strong>: {{if $s.IsLaravel}}queue workers, the scheduler, daemons, Reverb and Octane{{else if $s.HasApp}}the app server and daemons{{else}}its build output{{end}}. Everything restarts on each deploy.</p>
+  </div>
+</div>
+{{if $s.IsLaravel}}
+<nav class="pill-nav" aria-label="Sections"><a href="#workers">Workers &amp; scheduler</a><a href="#daemons">Daemons</a><a href="#crons">Cron jobs</a><a href="#reverb">Reverb</a><a href="#octane">Octane</a></nav>
+<section id="workers">
+  <form method="post" action="/sites/{{$s.ID}}/workers" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div class="card-body stack">
+      <div class="card-title-row">
+        <h2>Queue workers &amp; scheduler</h2>
+        {{if $s.DeployedAt}}{{if gt $s.WorkerCount 0}}<span class="status {{if eq $d.Process.WorkersRunning $s.WorkerCount}}tone-ok{{else}}tone-err{{end}}"><i></i>{{$d.Process.WorkersRunning}}/{{$s.WorkerCount}} workers running</span>{{end}}{{end}}
+      </div>
+      <p class="muted">Workers run <code>php artisan queue:work</code> as background services that restart if they crash and are restarted on every deploy. The scheduler runs <code>php artisan schedule:run</code> every minute.</p>
+      <div class="form-grid">
+        <label>Worker processes
+          <input type="number" name="workers" min="0" max="{{$d.MaxWorkers}}" value="{{$s.WorkerCount}}">
+          <span class="field-hint">0 turns workers off.</span>
+        </label>
+        <label><span>Options for <code>queue:work</code></span>
+          <input name="options" value="{{$s.WorkerOptions}}" placeholder="--queue=high,default --tries=3 --timeout=90" spellcheck="false" autocomplete="off">
+          <span class="field-hint">Optional connection first, e.g. <code>redis --queue=emails</code>.</span>
+        </label>
+      </div>
+      <label class="check">
+        <input type="checkbox" name="scheduler" value="1" {{if $s.Scheduler}}checked{{end}}>
+        <span>Run the scheduler every minute
+          <span class="field-hint">For tasks defined in <code>routes/console.php</code> with <code>Schedule::</code>.{{if $s.DeployedAt}}{{if $s.Scheduler}} Currently {{if $d.Process.SchedulerEnabled}}active{{else}}not running{{end}}.{{end}}{{end}}</span>
+        </span>
+      </label>
+    </div>
+    <div class="card-footer">
+      <span>Output goes to <a href="/sites/{{$s.ID}}/logs">Logs</a>.</span>
+      <div class="actions">
+        {{if and $s.DeployedAt (gt $s.WorkerCount 0)}}<button class="btn ghost" formaction="/sites/{{$s.ID}}/restart" {{if $d.Busy}}disabled{{end}}>Restart workers</button>{{end}}
+        <button class="btn primary" {{if $d.Busy}}disabled{{end}}>Save</button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<section class="section" id="daemons">
+  <div class="section-head"><h2>Daemons</h2>{{if and $s.Daemons $s.DeployedAt}}<form method="post" action="/sites/{{$s.ID}}/daemons/restart"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn small" {{if $d.Busy}}disabled{{end}}>{{template "i-refresh"}} Restart all</button></form>{{end}}</div>
+  <div class="card">
+    {{if $s.Daemons}}
+    <ul class="list">
+      {{range $s.Daemons}}
+      <li class="daemon-row">
+        <details class="disclosure">
+          <summary class="list-row">
+            <div class="list-main">
+              <div class="list-title"><strong>{{.Name}}</strong>{{if gt .Processes 1}}<span class="badge">× {{.Processes}}</span>{{end}}</div>
+              <div class="list-sub mono truncate">{{.Command}}</div>
+            </div>
+            <div class="list-side">
+              {{if $s.DeployedAt}}{{$n := index $d.DaemonsRunning .Name}}<span class="status {{if eq $n .Processes}}tone-ok{{else}}tone-err{{end}}"><i></i>{{$n}}/{{.Processes}} running</span>{{else}}<span class="muted">After the first deploy</span>{{end}}
+              <span class="link small">Edit</span>
+            </div>
+          </summary>
+          <form method="post" action="/sites/{{$s.ID}}/daemons" class="card-body stack daemon-edit">
+            <input type="hidden" name="csrf" value="{{$csrf}}">
+            <input type="hidden" name="original" value="{{.Name}}">
+            <div class="form-grid three">
+              <label>Name<input name="name" value="{{.Name}}" required pattern="[a-z0-9][a-z0-9-]{0,29}" spellcheck="false" autocomplete="off"></label>
+              <label class="span-2">Command<input name="command" value="{{.Command}}" required spellcheck="false" autocomplete="off"></label>
+              <label>Processes<input type="number" name="processes" min="1" max="{{$d.MaxDaemonProcesses}}" value="{{.Processes}}" required></label>
+            </div>
+            <div class="form-actions">
+              <button class="btn danger-ghost" formaction="/sites/{{$s.ID}}/daemons/delete" name="daemon" value="{{.Name}}" formnovalidate data-confirm="Stop and remove {{.Name}}?">Remove</button>
+              <span class="spacer"></span>
+              <button class="btn primary" {{if $d.Busy}}disabled{{end}}>Save &amp; restart</button>
+            </div>
+          </form>
+        </details>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <div class="card-body"><p class="muted">Keep any command running alongside the site: {{if $s.IsLaravel}}Horizon, Pulse's <code>pulse:check</code>, Nightwatch's agent, {{end}}a Node worker, a queue consumer. Daemons run as the site user in the live release, restart if they crash and are restarted on every deploy{{if not $s.IsLaravel}}, with your <code>.env</code> loaded{{end}}.</p></div>
+    {{end}}
+    {{if lt (len $s.Daemons) $d.MaxDaemons}}
+    <form method="post" action="/sites/{{$s.ID}}/daemons" class="card-body stack add-daemon" id="new-daemon">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <div class="row between"><h3>Add a daemon</h3>
+        <div class="presets" aria-label="Examples">
+          {{if $s.IsLaravel}}
+          <button type="button" class="chip" data-fill='{"name":"horizon","command":"php artisan horizon","processes":"1"}'>Horizon</button>
+          <button type="button" class="chip" data-fill='{"name":"pulse","command":"php artisan pulse:check","processes":"1"}'>Pulse</button>
+          <button type="button" class="chip" data-fill='{"name":"nightwatch","command":"php artisan nightwatch:agent","processes":"1"}'>Nightwatch</button>
+          {{else if $s.IsPython}}
+          <button type="button" class="chip" data-fill='{"name":"celery","command":"celery -A $WSGI_MODULE worker --loglevel=info","processes":"1"}'>Celery</button>
+          <button type="button" class="chip" data-fill='{"name":"rq","command":"rq worker","processes":"1"}'>RQ</button>
+          {{else}}
+          <button type="button" class="chip" data-fill='{"name":"worker","command":"node worker.js","processes":"1"}'>Node worker</button>
+          {{end}}
+        </div>
+      </div>
+      <div class="form-grid three">
+        <label>Name<input name="name" required pattern="[a-z0-9][a-z0-9-]{0,29}" placeholder="horizon" spellcheck="false" autocomplete="off"><span class="field-hint">Lowercase, like <code>horizon</code>.</span></label>
+        <label class="span-2">Command<input name="command" required placeholder="{{if $s.IsLaravel}}php artisan horizon{{else if $s.IsPython}}celery -A app worker{{else}}node worker.js{{end}}" spellcheck="false" autocomplete="off"><span class="field-hint">Runs in the live release{{if $s.IsLaravel}} with PHP {{$s.PHPVersion}}{{end}}. <code>$SKIFF_PROCESS</code> is 1, 2, … for each copy.</span></label>
+        <label>Processes<input type="number" name="processes" min="1" max="{{$d.MaxDaemonProcesses}}" value="1" required></label>
+      </div>
+      <div class="form-actions"><span class="muted small">Output goes to <a href="/sites/{{$s.ID}}/logs">Logs</a>.</span><span class="spacer"></span><button class="btn primary" {{if $d.Busy}}disabled{{end}}>Add daemon</button></div>
+    </form>
+    {{end}}
+  </div>
+</section>
+<section class="section" id="reverb">
+  <form method="post" action="/sites/{{$s.ID}}/reverb" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="on" value="{{if $s.Reverb}}0{{else}}1{{end}}">
+    <div class="card-body stack">
+      <div class="card-title-row">
+        <h2>Reverb (websockets)</h2>
+        {{if $s.Reverb}}{{if eq $d.Process.Reverb "active"}}<span class="status tone-ok"><i></i>Running</span>{{else if $d.Process.Reverb}}<span class="status tone-err"><i></i>{{$d.Process.Reverb}}</span>{{end}}{{end}}
+      </div>
+      {{if $s.Reverb}}
+      <p class="muted"><a href="https://laravel.com/docs/reverb" target="_blank" rel="noopener noreferrer">Laravel Reverb</a> runs as a background service on port {{$s.ReverbPort}}, restarted on every deploy. Browsers connect to <code>{{if $s.HTTPS}}wss{{else}}ws{{end}}://{{$s.Domain}}/app/…</code>, which Nginx passes to it, along with the <code>/apps/…</code> API your app sends events to. <code>REVERB_HOST</code>, <code>REVERB_PORT</code> and <code>REVERB_SCHEME</code> in <code>.env</code> point at {{$s.Domain}}.</p>
+      {{else}}
+      <p class="muted">Run <a href="https://laravel.com/docs/reverb" target="_blank" rel="noopener noreferrer">Laravel Reverb</a> for real-time broadcasting on this site's own domain. Your app needs Reverb installed (<code>php artisan install:broadcasting --reverb</code>). Skiff fills in the <code>REVERB_</code> settings in <code>.env</code> and deploys again so the front end connects to it.</p>
+      {{end}}
+    </div>
+    <div class="card-footer">
+      <span>{{if $s.Reverb}}Output goes to <a href="/sites/{{$s.ID}}/logs">Logs</a>.{{else if not $s.DeployedAt}}Deploy the site first.{{else}}Runs as a job.{{end}}</span>
+      <div class="actions">
+        <button class="btn {{if not $s.Reverb}}primary{{end}}" {{if or $d.Busy (not $s.DeployedAt)}}disabled{{end}}>{{if $s.Reverb}}Turn off Reverb{{else}}Turn on Reverb{{end}}</button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<section class="section" id="octane">
+  <form method="post" action="/sites/{{$s.ID}}/octane" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="on" value="{{if $s.Octane}}0{{else}}1{{end}}">
+    <div class="card-body stack">
+      <div class="card-title-row">
+        <h2>Octane</h2>
+        {{if $s.Octane}}{{if eq $d.Process.Octane "active"}}<span class="status tone-ok"><i></i>Running</span>{{else if $d.Process.Octane}}<span class="status tone-err"><i></i>{{$d.Process.Octane}} · PHP-FPM is serving</span>{{end}}{{else}}<span class="badge">Off</span>{{end}}
+      </div>
+      {{if $s.Octane}}
+      <p class="muted"><a href="https://laravel.com/docs/octane" target="_blank" rel="noopener noreferrer">Laravel Octane</a> (FrankenPHP) answers this site's PHP requests on port {{$s.OctanePort}}, keeping the app booted between requests. It restarts on every deploy, rollback, <code>.env</code> save and command. Whenever it's restarting or down, PHP-FPM answers instead, so the site stays up. Nginx still serves static files.</p>
+      {{else}}
+      <p class="muted"><a href="https://laravel.com/docs/octane" target="_blank" rel="noopener noreferrer">Laravel Octane</a> boots your app once and keeps it in memory, so requests skip Laravel's startup: often 2–5× faster, most noticeably for APIs. It changes how your app runs, so it's off unless you turn it on. Check first:</p>
+      <ul class="checklist">
+        <li>{{template "i-check"}}<span>Octane is installed in the app: <code>composer require laravel/octane</code>, then <code>php artisan octane:install --server=frankenphp</code>, committed and deployed.</span></li>
+        <li>{{template "i-alert"}}<span>Nothing keeps request data between requests: static properties, singletons holding the current user, arrays that keep growing. Test on staging first.</span></li>
+        <li>{{template "i-alert"}}<span>The app trusts Skiff's Nginx as a proxy (<code>trustProxies(at: '127.0.0.1')</code> in <code>bootstrap/app.php</code>), so it sees HTTPS and visitors' IP addresses.</span></li>
+        <li>{{template "i-check"}}<span>FrankenPHP runs its own build of PHP (the latest version, with the common extensions), not PHP {{$s.PHPVersion}}. Queue workers, the scheduler and commands keep using PHP {{$s.PHPVersion}}.</span></li>
+      </ul>
+      <label class="check">
+        <input type="checkbox" name="confirm" value="1" required>
+        <span>My app is ready for Octane</span>
+      </label>
+      {{end}}
+    </div>
+    <div class="card-footer">
+      <span>{{if $s.Octane}}Turning it off sends requests back to PHP-FPM straight away.{{else if not $s.DeployedAt}}Deploy the site first.{{else}}PHP-FPM stays set up as the fallback.{{end}}</span>
+      <div class="actions">
+        <button class="btn {{if not $s.Octane}}primary{{end}}" {{if or $d.Busy (not $s.DeployedAt)}}disabled{{end}}>{{if $s.Octane}}Turn off Octane{{else}}Turn on Octane{{end}}</button>
+      </div>
+    </div>
+  </form>
+</section>
+{{else}}
+<section id="app">
+  <form method="post" action="/sites/{{$s.ID}}/app" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div class="card-body stack">
+      <h2>{{if $s.HasApp}}App process{{else}}Static output{{end}}</h2>
+      {{if $s.HasApp}}
+      {{if $s.IsPython}}
+      <p class="muted">Skiff runs this command in the live release as a background service (restarted if it crashes and after every deploy) with the release's <code>.venv</code> first on <code>PATH</code>, <code>PORT={{$s.Port}}</code> and <code>HOST=127.0.0.1</code>, plus your <code>.env</code>. <code>$WSGI_MODULE</code> is set to the folder with <code>wsgi.py</code>. Nginx forwards <code>{{$s.Domain}}</code> to it and serves <code>/static/</code> from <code>staticfiles/</code>. For Django, add <code>{{$s.Domain}}</code> to <code>ALLOWED_HOSTS</code>. If a new release doesn't start, the previous one is put back automatically.</p>
+      {{else}}
+      <p class="muted">Skiff runs this command in the live release as a background service (restarted if it crashes and after every deploy) with <code>PORT={{$s.Port}}</code>, <code>HOST=127.0.0.1</code> and <code>NODE_ENV=production</code>, plus your <code>.env</code>. Nginx forwards <code>{{$s.Domain}}</code> to it. If a new release doesn't start, the previous one is put back automatically.</p>
+      {{end}}
+      <label>Start command
+        <input name="start_command" value="{{$s.StartCommand}}" required spellcheck="false" autocomplete="off">
+      </label>
+      {{else}}
+      <p class="muted">Nginx serves this folder from the live release; unknown paths fall back to <code>index.html</code> for single-page apps.</p>
+      <label>Output folder
+        <input name="output_dir" value="{{$s.OutputDir}}" required spellcheck="false" autocomplete="off">
+      </label>
+      {{end}}
+    </div>
+    <div class="card-footer">
+      <span>{{if $s.HasApp}}Saving restarts the app.{{else}}Saving updates Nginx right away.{{end}}</span>
+      <div class="actions">
+        {{if and $s.HasApp $s.DeployedAt}}<button class="btn ghost" formaction="/sites/{{$s.ID}}/restart" {{if $d.Busy}}disabled{{end}}>Restart</button>{{end}}
+        <button class="btn primary" {{if $d.Busy}}disabled{{end}}>Save</button>
+      </div>
+    </div>
+  </form>
+</section>
+{{if $s.HasApp}}
+<section class="section" id="daemons">
+  <div class="section-head"><h2>Daemons</h2>{{if and $s.Daemons $s.DeployedAt}}<form method="post" action="/sites/{{$s.ID}}/daemons/restart"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn small" {{if $d.Busy}}disabled{{end}}>{{template "i-refresh"}} Restart all</button></form>{{end}}</div>
+  <div class="card">
+    {{if $s.Daemons}}
+    <ul class="list">
+      {{range $s.Daemons}}
+      <li class="daemon-row">
+        <details class="disclosure">
+          <summary class="list-row">
+            <div class="list-main">
+              <div class="list-title"><strong>{{.Name}}</strong>{{if gt .Processes 1}}<span class="badge">× {{.Processes}}</span>{{end}}</div>
+              <div class="list-sub mono truncate">{{.Command}}</div>
+            </div>
+            <div class="list-side">
+              {{if $s.DeployedAt}}{{$n := index $d.DaemonsRunning .Name}}<span class="status {{if eq $n .Processes}}tone-ok{{else}}tone-err{{end}}"><i></i>{{$n}}/{{.Processes}} running</span>{{else}}<span class="muted">After the first deploy</span>{{end}}
+              <span class="link small">Edit</span>
+            </div>
+          </summary>
+          <form method="post" action="/sites/{{$s.ID}}/daemons" class="card-body stack daemon-edit">
+            <input type="hidden" name="csrf" value="{{$csrf}}">
+            <input type="hidden" name="original" value="{{.Name}}">
+            <div class="form-grid three">
+              <label>Name<input name="name" value="{{.Name}}" required pattern="[a-z0-9][a-z0-9-]{0,29}" spellcheck="false" autocomplete="off"></label>
+              <label class="span-2">Command<input name="command" value="{{.Command}}" required spellcheck="false" autocomplete="off"></label>
+              <label>Processes<input type="number" name="processes" min="1" max="{{$d.MaxDaemonProcesses}}" value="{{.Processes}}" required></label>
+            </div>
+            <div class="form-actions">
+              <button class="btn danger-ghost" formaction="/sites/{{$s.ID}}/daemons/delete" name="daemon" value="{{.Name}}" formnovalidate data-confirm="Stop and remove {{.Name}}?">Remove</button>
+              <span class="spacer"></span>
+              <button class="btn primary" {{if $d.Busy}}disabled{{end}}>Save &amp; restart</button>
+            </div>
+          </form>
+        </details>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <div class="card-body"><p class="muted">Keep any command running alongside the site: {{if $s.IsLaravel}}Horizon, Pulse's <code>pulse:check</code>, Nightwatch's agent, {{end}}a Node worker, a queue consumer. Daemons run as the site user in the live release, restart if they crash and are restarted on every deploy{{if not $s.IsLaravel}}, with your <code>.env</code> loaded{{end}}.</p></div>
+    {{end}}
+    {{if lt (len $s.Daemons) $d.MaxDaemons}}
+    <form method="post" action="/sites/{{$s.ID}}/daemons" class="card-body stack add-daemon" id="new-daemon">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <div class="row between"><h3>Add a daemon</h3>
+        <div class="presets" aria-label="Examples">
+          {{if $s.IsLaravel}}
+          <button type="button" class="chip" data-fill='{"name":"horizon","command":"php artisan horizon","processes":"1"}'>Horizon</button>
+          <button type="button" class="chip" data-fill='{"name":"pulse","command":"php artisan pulse:check","processes":"1"}'>Pulse</button>
+          <button type="button" class="chip" data-fill='{"name":"nightwatch","command":"php artisan nightwatch:agent","processes":"1"}'>Nightwatch</button>
+          {{else if $s.IsPython}}
+          <button type="button" class="chip" data-fill='{"name":"celery","command":"celery -A $WSGI_MODULE worker --loglevel=info","processes":"1"}'>Celery</button>
+          <button type="button" class="chip" data-fill='{"name":"rq","command":"rq worker","processes":"1"}'>RQ</button>
+          {{else}}
+          <button type="button" class="chip" data-fill='{"name":"worker","command":"node worker.js","processes":"1"}'>Node worker</button>
+          {{end}}
+        </div>
+      </div>
+      <div class="form-grid three">
+        <label>Name<input name="name" required pattern="[a-z0-9][a-z0-9-]{0,29}" placeholder="horizon" spellcheck="false" autocomplete="off"><span class="field-hint">Lowercase, like <code>horizon</code>.</span></label>
+        <label class="span-2">Command<input name="command" required placeholder="{{if $s.IsLaravel}}php artisan horizon{{else if $s.IsPython}}celery -A app worker{{else}}node worker.js{{end}}" spellcheck="false" autocomplete="off"><span class="field-hint">Runs in the live release{{if $s.IsLaravel}} with PHP {{$s.PHPVersion}}{{end}}. <code>$SKIFF_PROCESS</code> is 1, 2, … for each copy.</span></label>
+        <label>Processes<input type="number" name="processes" min="1" max="{{$d.MaxDaemonProcesses}}" value="1" required></label>
+      </div>
+      <div class="form-actions"><span class="muted small">Output goes to <a href="/sites/{{$s.ID}}/logs">Logs</a>.</span><span class="spacer"></span><button class="btn primary" {{if $d.Busy}}disabled{{end}}>Add daemon</button></div>
+    </form>
+    {{end}}
+  </div>
+</section>
+{{end}}
+{{end}}
+
+<section class="section" id="crons">
+  <div class="section-head"><h2>Cron jobs</h2><span class="hint">Times are the server's ({{now.Format "MST"}}).</span></div>
+  <div class="card">
+    {{if $s.Crons}}
+    <ul class="list">
+      {{range $s.Crons}}{{$st := index $d.CronStates .Name}}
+      <li class="daemon-row">
+        <details class="disclosure">
+          <summary class="list-row">
+            <div class="list-main">
+              <div class="list-title"><strong>{{.Name}}</strong><span class="badge mono">{{.Schedule}}</span></div>
+              <div class="list-sub mono truncate">{{.Command}}</div>
+            </div>
+            <div class="list-side">
+              {{if not $s.DeployedAt}}<span class="muted">After the first deploy</span>
+              {{else if $st.Running}}<span class="status tone-info pulse"><i></i>Running now</span>
+              {{else if not $st.LastRun.IsZero}}<span class="status {{if $st.LastOK}}tone-ok{{else}}tone-err{{end}}" title="Last run {{$st.LastRun.Format "Jan 2 15:04"}}"><i></i>{{if $st.LastOK}}Ran{{else}}Failed (exit {{$st.ExitCode}}){{end}} {{ago $st.LastRun}}</span>
+              {{else}}<span class="muted">Not run yet</span>{{end}}
+              {{with until $st.Next}}<span class="subtle">Next {{.}}</span>{{end}}
+              <span class="link small">Edit</span>
+            </div>
+          </summary>
+          <form method="post" action="/sites/{{$s.ID}}/crons" class="card-body stack daemon-edit">
+            <input type="hidden" name="csrf" value="{{$csrf}}">
+            <input type="hidden" name="original" value="{{.Name}}">
+            <div class="form-grid three">
+              <label>Name<input name="name" value="{{.Name}}" required pattern="[a-z0-9][a-z0-9-]{0,29}" spellcheck="false" autocomplete="off"></label>
+              <label class="span-2">Command<input name="command" value="{{.Command}}" required spellcheck="false" autocomplete="off"></label>
+              <label>Schedule<input name="schedule" value="{{.Schedule}}" required spellcheck="false" autocomplete="off" class="mono"></label>
+            </div>
+            <p class="field-hint">Runs as <code>{{cronCal .Schedule}}</code> in systemd's terms.</p>
+            <div class="form-actions">
+              <button class="btn danger-ghost" formaction="/sites/{{$s.ID}}/crons/delete" name="cron" value="{{.Name}}" formnovalidate data-confirm="Remove the cron job {{.Name}}?">Remove</button>
+              {{if $s.DeployedAt}}<button class="btn ghost" formaction="/sites/{{$s.ID}}/crons/run" name="cron" value="{{.Name}}" formnovalidate>Run now</button>{{end}}
+              <span class="spacer"></span>
+              <button class="btn primary" {{if $d.Busy}}disabled{{end}}>Save</button>
+            </div>
+          </form>
+        </details>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <div class="card-body"><p class="muted">Run a command on a schedule: a nightly report, cleaning up old files, a sitemap{{if $s.IsLaravel}} (Laravel's own scheduler is under Queue workers &amp; scheduler){{end}}. Jobs run as the site user in the live release{{if not $s.IsLaravel}} with your <code>.env</code> loaded{{end}}, and a run is skipped while the previous one is still going.</p></div>
+    {{end}}
+    {{if lt (len $s.Crons) $d.MaxCrons}}
+    <form method="post" action="/sites/{{$s.ID}}/crons" class="card-body stack add-daemon" id="new-cron">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <div class="row between"><h3>Add a cron job</h3>
+        <div class="presets" aria-label="Schedules">
+          <button type="button" class="chip" data-fill='{"schedule":"*/5 * * * *"}'>Every 5 min</button>
+          <button type="button" class="chip" data-fill='{"schedule":"@hourly"}'>Hourly</button>
+          <button type="button" class="chip" data-fill='{"schedule":"0 3 * * *"}'>Daily at 03:00</button>
+          <button type="button" class="chip" data-fill='{"schedule":"0 9 * * 1-5"}'>Weekdays 09:00</button>
+          <button type="button" class="chip" data-fill='{"schedule":"@weekly"}'>Weekly</button>
+        </div>
+      </div>
+      <div class="form-grid three">
+        <label>Name<input name="name" required pattern="[a-z0-9][a-z0-9-]{0,29}" placeholder="sitemap" spellcheck="false" autocomplete="off"><span class="field-hint">Lowercase, like <code>sitemap</code>.</span></label>
+        <label class="span-2">Command<input name="command" required placeholder="{{if $s.IsLaravel}}php artisan sitemap:generate{{else if $s.IsPython}}python manage.py clearsessions{{else}}node scripts/cleanup.js{{end}}" spellcheck="false" autocomplete="off"><span class="field-hint">One line, run in the live release.</span></label>
+        <label>Schedule<input name="schedule" required placeholder="0 3 * * *" spellcheck="false" autocomplete="off" class="mono"><span class="field-hint">minute hour day month weekday</span></label>
+      </div>
+      <div class="form-actions"><span class="muted small">Output goes to <a href="/sites/{{$s.ID}}/logs">Logs</a>. Notifications tell you when a run fails.</span><span class="spacer"></span><button class="btn primary" {{if $d.Busy}}disabled{{end}}>Add cron job</button></div>
+    </form>
+    {{end}}
+  </div>
+</section>
+{{end}}

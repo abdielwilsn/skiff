@@ -1,0 +1,109 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$st := $d.Status}}
+{{$csrf := .CSRF}}
+<div class="page-head">
+  <div>
+    <h1>Security</h1>
+    <p class="page-sub">Keep everything but your sites closed, ban addresses that keep guessing passwords, and install security updates by themselves.</p>
+  </div>
+</div>
+{{with $d.Err}}<div class="flash flash-err">{{template "i-alert"}}<div>{{.}}</div></div>{{end}}
+
+<div class="sec-summary">
+  <a class="sec-item" href="#firewall"><span class="sec-icon {{if $st.Firewall}}on{{end}}">{{template "i-shield"}}</span><span><strong>Firewall</strong><span class="{{if $st.Firewall}}text-ok{{else}}muted{{end}}">{{if $st.Firewall}}On{{else}}Off{{end}}</span></span></a>
+  <a class="sec-item" href="#bruteforce"><span class="sec-icon {{if $st.Fail2ban}}on{{end}}">{{template "i-lock"}}</span><span><strong>Brute-force protection</strong><span class="{{if $st.Fail2ban}}text-ok{{else}}muted{{end}}">{{if $st.Fail2ban}}On{{else}}Off{{end}}</span></span></a>
+  <a class="sec-item" href="#updates"><span class="sec-icon {{if $st.AutoUpdates}}on{{end}}">{{template "i-refresh"}}</span><span><strong>Security updates</strong><span class="{{if $st.AutoUpdates}}text-ok{{else}}muted{{end}}">{{if $st.AutoUpdates}}Automatic{{else}}Manual{{end}}</span></span></a>
+</div>
+
+<section class="section" id="firewall">
+  <form method="post" action="/security/firewall" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div class="card-body stack">
+      <div class="card-title-row"><h2>Firewall</h2>{{if $st.Firewall}}<span class="status tone-ok"><i></i>On</span>{{else}}<span class="badge">Off</span>{{end}}</div>
+      <p class="muted">Turns away every incoming connection except the ones below, using Ubuntu's <code>ufw</code>. Databases, Redis and search already listen on this server only; the firewall also covers anything else that might listen publicly. Rules you add yourself with <code>ufw</code> are kept.</p>
+      <ul class="port-list">
+        <li><span class="port">{{range $i, $p := $st.SSHPorts}}{{if $i}}, {{end}}{{$p}}{{else}}22{{end}}</span><span><strong>SSH</strong> <span class="muted">· always open, on every port SSH listens on, so you can't lock yourself out</span></span></li>
+        <li><span class="port">80, 443</span><span><strong>Websites</strong> <span class="muted">· HTTP and HTTPS</span></span></li>
+        <li><span class="port">{{$d.PanelPort}}</span>
+          <label class="check-inline"><input type="checkbox" name="panel" value="1" {{if $d.PanelOpen}}checked{{end}} {{if $d.PanelForced}}disabled{{end}}>
+            <span><strong>This panel's own port</strong> <span class="muted">· {{if $d.PanelForced}}stays open: the panel has no HTTPS domain yet, so it's reached on this port{{else}}not needed while you use <code>https://{{$d.PanelDomain}}</code>{{end}}</span></span></label>
+          {{if $d.PanelForced}}<input type="hidden" name="panel" value="1">{{end}}
+        </li>
+      </ul>
+      <label><span>Other ports to open <span class="subtle">(optional)</span></span>
+        <input name="ports" value="{{$d.Ports}}" placeholder="e.g. 8080, 3000/udp, 6000:6100/tcp" spellcheck="false" autocomplete="off">
+        <span class="field-hint">Separate them with commas. TCP unless you add <code>/udp</code>.</span>
+      </label>
+      {{if $st.Rules}}
+      <details class="disclosure"><summary class="link small">Current rules ({{len $st.Rules}})</summary><pre class="log small-log">{{range $st.Rules}}{{.}}
+{{end}}</pre></details>
+      {{end}}
+    </div>
+    <div class="card-footer">
+      <span>{{if $st.Firewall}}Saving replaces Skiff's rules with these.{{else}}Check your provider's cloud firewall too, if it has one.{{end}}</span>
+      <div class="actions">
+        {{if $st.Firewall}}<button class="btn ghost" name="on" value="0" formnovalidate data-confirm="Turn the firewall off? Every port that something listens on becomes reachable.">Turn off</button>{{end}}
+        <button class="btn primary" name="on" value="1" {{if $d.Busy}}disabled{{end}}>{{if $st.Firewall}}Save rules{{else}}Turn on firewall{{end}}</button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<section class="section" id="bruteforce">
+  <form method="post" action="/security/fail2ban" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div class="card-body stack">
+      <div class="card-title-row"><h2>Brute-force protection</h2>{{if $st.Fail2ban}}<span class="status tone-ok"><i></i>On</span>{{else}}<span class="badge">Off</span>{{end}}</div>
+      <p class="muted">Bans an address for an hour after 5 failed logins in 10 minutes, to SSH or to this panel, using <code>fail2ban</code>. The panel also slows down repeated failed logins by itself, and two-factor login (<a href="/settings#security">Settings</a>) stops a guessed password from being enough.</p>
+      {{if $st.Fail2ban}}
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Protects</th><th>Failing now</th><th>Banned so far</th><th>Banned now</th></tr></thead>
+          <tbody>
+          {{range $st.Jails}}{{$jail := .Name}}
+          <tr>
+            <td><strong>{{if eq .Name "sshd"}}SSH{{else if eq .Name "skiff-panel"}}Panel login{{else}}{{.Name}}{{end}}</strong> <span class="subtle mono small">{{.Name}}</span></td>
+            <td>{{.Failed}}</td>
+            <td>{{.TotalBanned}}</td>
+            <td>{{range .Banned}}<form method="post" action="/security/unban" class="ban-chip"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="jail" value="{{$jail}}"><input type="hidden" name="ip" value="{{.}}"><code>{{.}}</code><button class="linklike small" title="Lift this ban" data-confirm="Lift the ban on {{.}}?">Unban</button></form>{{else}}<span class="muted">None</span>{{end}}</td>
+          </tr>
+          {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{end}}
+    </div>
+    <div class="card-footer">
+      <span>{{if $st.Fail2ban}}Locked yourself out? Bans end after an hour, or lift them here from another address.{{else}}Logging in with SSH keys isn't affected by others' failed attempts.{{end}}</span>
+      <div class="actions">
+        {{if $st.Fail2ban}}<button class="btn ghost" name="on" value="0" data-confirm="Turn brute-force protection off? Every ban is lifted.">Turn off</button>
+        {{else}}<button class="btn primary" name="on" value="1" {{if $d.Busy}}disabled{{end}}>Turn on</button>{{end}}
+      </div>
+    </div>
+  </form>
+</section>
+
+<section class="section" id="updates">
+  <form method="post" action="/security/updates" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div class="card-body stack">
+      <div class="card-title-row"><h2>Automatic security updates</h2>{{if $st.AutoUpdates}}<span class="status tone-ok"><i></i>On</span>{{else}}<span class="badge">Off</span>{{end}}</div>
+      <p class="muted">Ubuntu installs security fixes every day by itself (<code>unattended-upgrades</code>): OpenSSL, the kernel, Nginx, PHP and the rest. Only security updates, so nothing changes version under your sites.</p>
+      {{if $st.RebootReq}}<div class="note">{{template "i-alert"}}<span><strong>An installed update needs a reboot</strong> to take effect (usually a new kernel). Reboot the server when it suits you: <code>sudo reboot</code>.</span></div>{{end}}
+      <label class="check">
+        <input type="checkbox" name="reboot" value="1" {{if $st.AutoReboot}}checked{{end}}>
+        <span>Reboot at 04:00 (server time) when an update needs it
+          <span class="field-hint">Your sites are down for a minute or two while it restarts; everything starts again by itself.</span></span>
+      </label>
+    </div>
+    <div class="card-footer">
+      <span>{{if $st.AutoUpdates}}Logs: <code>/var/log/unattended-upgrades/</code>{{else}}Recommended for every server.{{end}}</span>
+      <div class="actions">
+        {{if $st.AutoUpdates}}<button class="btn ghost" name="on" value="0" data-confirm="Stop installing security updates automatically?">Turn off</button>{{end}}
+        <button class="btn primary" name="on" value="1" {{if $d.Busy}}disabled{{end}}>{{if $st.AutoUpdates}}Save{{else}}Turn on{{end}}</button>
+      </div>
+    </div>
+  </form>
+</section>
+{{end}}

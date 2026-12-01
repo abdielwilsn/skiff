@@ -56,6 +56,8 @@ func (s *Server) sampleHealth(ctx context.Context) {
 		return
 	}
 	s.recordHealth(h, time.Now())
+	s.watchHealth(h)
+	s.checkCerts(ctx)
 }
 
 func (s *Server) recordHealth(h laravel.Health, now time.Time) {

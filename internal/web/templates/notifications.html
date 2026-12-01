@@ -1,0 +1,83 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$c := $d.Config}}
+{{$csrf := .CSRF}}
+<div class="page-head">
+  <div>
+    <h1>Notifications</h1>
+    <p class="page-sub">Hear about a failed deploy, a full disk or a stopped worker before your users do.</p>
+  </div>
+  {{if $d.Channels}}<span class="status tone-ok"><i></i>Sending to {{range $i, $c := $d.Channels}}{{if $i}}, {{end}}{{$c}}{{end}}</span>{{end}}
+</div>
+
+{{if $d.LastErr}}<div class="flash flash-err">{{template "i-alert"}}<div>The last notification ("{{$d.LastMsg}}", {{ago $d.LastAt}}) didn't get through everywhere: {{$d.LastErr}}</div></div>{{end}}
+{{if not $d.HasLink}}<div class="flash flash-info">{{template "i-alert"}}<div>Notifications link to the panel once it has its own HTTPS address (<a href="/settings#panel">Settings → Panel address</a>).</div></div>{{end}}
+
+<form method="post" action="/notifications" class="stack-lg">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+
+  <section class="card">
+    <div class="card-body stack">
+      <h2>Where to send them</h2>
+      <p class="muted">Use one or several. Leave a field empty to stop sending there.</p>
+
+      <div class="channel">
+        <div class="channel-head"><span class="channel-icon">{{template "i-mail"}}</span><div><h3>Email</h3><p class="muted small">Through any SMTP service: Postmark, Resend, Mailgun, SES, your mail provider.</p></div></div>
+        <div class="form-grid">
+          <label>Send to<input type="email" name="email_to" value="{{$c.EmailTo}}" placeholder="you@example.com" autocomplete="email"></label>
+          <label><span>From <span class="subtle">(optional)</span></span><input type="email" name="smtp_from" value="{{$c.SMTPFrom}}" placeholder="skiff@example.com" autocomplete="off"></label>
+          <label>SMTP server<input name="smtp_host" value="{{$c.SMTPHost}}" placeholder="smtp.postmarkapp.com" spellcheck="false" autocomplete="off"></label>
+          <label>Port<input type="number" name="smtp_port" value="{{if $c.SMTPPort}}{{$c.SMTPPort}}{{end}}" placeholder="587" min="1" max="65535"><span class="field-hint">587 (STARTTLS) or 465 (TLS).</span></label>
+          <label>Username<input name="smtp_user" value="{{$c.SMTPUser}}" spellcheck="false" autocomplete="off"></label>
+          <label>Password<input type="password" name="smtp_password" value="{{$c.SMTPPassword}}" autocomplete="new-password"></label>
+        </div>
+      </div>
+
+      <div class="channel">
+        <div class="channel-head"><span class="channel-icon">{{template "i-chat"}}</span><div><h3>Slack</h3><p class="muted small">An <a href="https://api.slack.com/messaging/webhooks" target="_blank" rel="noopener noreferrer">incoming webhook</a> for the channel to post in.</p></div></div>
+        <label><span class="sr-only">Slack webhook URL</span><input type="password" name="slack" value="{{$c.Slack}}" placeholder="https://hooks.slack.com/services/…" spellcheck="false" autocomplete="off"></label>
+      </div>
+
+      <div class="channel">
+        <div class="channel-head"><span class="channel-icon">{{template "i-chat"}}</span><div><h3>Discord</h3><p class="muted small">Channel settings → Integrations → Webhooks → New webhook → Copy URL.</p></div></div>
+        <label><span class="sr-only">Discord webhook URL</span><input type="password" name="discord" value="{{$c.Discord}}" placeholder="https://discord.com/api/webhooks/…" spellcheck="false" autocomplete="off"></label>
+      </div>
+
+      <div class="channel">
+        <div class="channel-head"><span class="channel-icon">{{template "i-chat"}}</span><div><h3>Telegram</h3><p class="muted small">Create a bot with <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>, send it a message, then find your chat ID with <a href="https://t.me/userinfobot" target="_blank" rel="noopener noreferrer">@userinfobot</a>.</p></div></div>
+        <div class="form-grid">
+          <label>Bot token<input type="password" name="telegram_token" value="{{$c.TelegramToken}}" placeholder="123456789:AA…" spellcheck="false" autocomplete="off"></label>
+          <label>Chat ID<input name="telegram_chat" value="{{$c.TelegramChat}}" placeholder="123456789" spellcheck="false" autocomplete="off"></label>
+        </div>
+      </div>
+
+      <div class="channel">
+        <div class="channel-head"><span class="channel-icon">{{template "i-webhook"}}</span><div><h3>Webhook</h3><p class="muted small">Any URL that takes a JSON POST: <code>event</code>, <code>level</code>, <code>title</code>, <code>body</code>, <code>detail</code>, <code>link</code>, <code>server</code>, <code>time</code>. Works with ntfy, Zapier, n8n…</p></div></div>
+        <label><span class="sr-only">Webhook URL</span><input type="password" name="webhook" value="{{$c.Webhook}}" placeholder="https://example.com/hooks/skiff" spellcheck="false" autocomplete="off"></label>
+      </div>
+      <p class="field-hint">Saved passwords, tokens and URLs show as dots; leave them as they are to keep them.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-body stack">
+      <h2>What to send</h2>
+      <ul class="toggle-list">
+        {{range $d.Events}}
+        <li><label class="check">
+          <input type="checkbox" name="event_{{.ID}}" value="1" {{if $c.Wants .ID}}checked{{end}}>
+          <span>{{.Label}}{{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}</span>
+        </label></li>
+        {{end}}
+      </ul>
+    </div>
+    <div class="card-footer">
+      <span>{{if $d.LastMsg}}Last sent {{ago $d.LastAt}}: {{$d.LastMsg}}{{else}}Nothing sent yet.{{end}}</span>
+      <div class="actions">
+        <button class="btn" name="test" value="1">Save &amp; send a test</button>
+        <button class="btn primary">Save</button>
+      </div>
+    </div>
+  </section>
+</form>
+{{end}}

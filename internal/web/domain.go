@@ -24,7 +24,7 @@ func (s *Server) changeDomain(w http.ResponseWriter, r *http.Request, _ store.Se
 	if !ok {
 		return
 	}
-	back := s.siteURL(site) + "/settings#domain"
+	back := s.siteURL(site) + "/domains#change"
 	fail := func(msg string) {
 		setFlash(w, "err", msg)
 		redirect(w, r, back)
@@ -45,14 +45,7 @@ func (s *Server) changeDomain(w http.ResponseWriter, r *http.Request, _ store.Se
 		fail("Tick the box to confirm the change.")
 		return
 	}
-	if _, err := s.st.SiteByDomain(to); err == nil {
-		fail("A site for " + to + " already exists.")
-		return
-	} else if !errors.Is(err, store.ErrNotFound) {
-		s.serverError(w, err)
-		return
-	}
-	if msg := s.oldDomainInUse(r.Context(), to); msg != "" {
+	if msg := s.domainTaken(r.Context(), to); msg != "" {
 		fail(msg)
 		return
 	}

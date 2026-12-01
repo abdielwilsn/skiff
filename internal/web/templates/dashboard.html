@@ -53,13 +53,14 @@
 </div>
 <div class="grid-cards" id="site-grid">
   {{range $d.Sites}}{{$envs := index $d.Envs .ID}}
-  <a class="card site-card" href="/sites/{{.ID}}" data-search="{{.Domain}} {{.Repo}} {{.KindLabel}}{{range $envs}} {{.Domain}} {{.Environment}}{{end}}">
+  <a class="card site-card" href="/sites/{{.ID}}" data-search="{{.Domain}} {{.Repo}} {{.KindLabel}}{{range .Aliases}} {{.Domain}}{{end}}{{range $envs}} {{.Domain}} {{.Environment}}{{end}}">
     <div class="site-card-head">
       <span class="monogram">{{initial .Domain}}</span>
       <div class="site-card-title">
         <strong>{{.Domain}}</strong>
-        <span>{{.Scheme}}://{{.Domain}}</span>
+        <span>{{.Scheme}}://{{.Domain}}{{with .Aliases}} <span class="subtle">+{{len .}} more</span>{{end}}</span>
       </div>
+      {{if .InMaintenance}}<span class="badge warn" title="Visitors see a &quot;back soon&quot; page">{{template "i-tool"}} Maintenance</span>{{end}}
     </div>
     <div class="site-card-meta">
       <span class="meta">{{template "i-github"}} {{.Repo}}</span>
@@ -69,6 +70,7 @@
       <span class="meta">{{template "i-branch"}} <span class="mono">{{.Branch}}</span></span>
       {{if .HTTPS}}<span class="meta">{{template "i-lock"}} HTTPS</span>{{end}}
       {{if .AutoDeploy}}<span class="meta" title="Deploys on every push to {{.Branch}}">{{template "i-zap"}} Auto-deploy</span>{{end}}
+      {{with .Daemons}}<span class="meta" title="Daemons">{{template "i-cpu"}} {{len .}} daemon{{if gt (len .) 1}}s{{end}}</span>{{end}}
     </div>
     {{if $envs}}
     <div class="site-card-envs">

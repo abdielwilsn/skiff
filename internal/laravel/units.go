@@ -217,12 +217,12 @@ for u in %[2]s/$P-*.service %[2]s/$P-*.timer %[2]s/multi-user.target.wants/$P-* 
     systemctl disable --now "$(basename "$u")" >/dev/null 2>&1 || true
 done
 systemctl stop "$P-*" 2>/dev/null || true
-rm -f %[2]s/$P-*.service %[2]s/$P-*.timer %[3]s
+rm -f %[2]s/$P-*.service %[2]s/$P-*.timer %[3]s /usr/local/lib/skiff/%[4]s-daemon-*.sh /usr/local/lib/skiff/%[4]s-cron-*.sh
 systemctl daemon-reload
 # Forget units that ended "failed" while stopping, so they don't linger in
 # systemctl's list (and the server page) after their files are gone.
 systemctl reset-failed "$P-*" 2>/dev/null || true
-echo "Stopped background processes"`, p, unitDir, appStartScript(domain))
+echo "Stopped background processes"`, p, unitDir, appStartScript(domain), domain)
 	return d.run(ctx, w, script, executor.Options{})
 }
 

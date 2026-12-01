@@ -3,6 +3,8 @@ package web
 import (
 	"crypto/subtle"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -12,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"skiff/internal/notify"
 	"skiff/internal/store"
 )
 
@@ -66,6 +69,15 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID int
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.secureCookies(r),
 		MaxAge: int(sessionTTL.Seconds()),
 	})
+	if u, err := s.st.UserByID(userID); err == nil {
+		ua := r.UserAgent()
+		if len(ua) > 160 {
+			ua = ua[:160] + "…"
+		}
+		s.notify(notify.Message{Event: notify.EventLogin, Level: "warn", Title: u.Username + " logged in to Skiff",
+			Body: fmt.Sprintf("From %s (%s). If this wasn't you, change the password and sign out other sessions in Settings.", s.clientIP(r), ua),
+			Link: s.link("/settings")})
+	}
 	return nil
 }
 
@@ -187,6 +199,8 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.limiter.fail(ip)
+		// fail2ban's skiff-panel jail (Security page) bans on this line.
+		slog.Warn("panel login failed", "ip", ip, "user", d.Username)
 		d.Error = "Wrong username or password."
 		s.render(w, r, "login", http.StatusUnauthorized, page{Title: "Log in", Data: d})
 		return

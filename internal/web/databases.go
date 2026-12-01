@@ -67,6 +67,7 @@ func (s *Server) redisPassword() string {
 type service struct {
 	ID, Name, Blurb string
 	Installed       bool
+	Search          bool       // a search engine, not a database
 	Job             *store.Job // latest install job
 }
 
@@ -80,6 +81,7 @@ type databasesData struct {
 	Redis       bool
 	RedisPass   string
 	RedisSites  []store.Site
+	SearchSites []store.Site
 }
 
 func (s *Server) databasesPage(w http.ResponseWriter, r *http.Request, sess store.Session) {
@@ -94,6 +96,10 @@ func (s *Server) databasesPage(w http.ResponseWriter, r *http.Request, sess stor
 			Blurb: "Ubuntu's PostgreSQL on 127.0.0.1:5432, tuned down on small servers."},
 		{ID: "redis", Name: "Redis", Installed: d.Redis,
 			Blurb: "Cache, sessions and queues on 127.0.0.1:6379, password protected."},
+		{ID: "meilisearch", Name: "Meilisearch", Installed: s.searchKey(store.SearchMeilisearch) != "", Search: true,
+			Blurb: "Fast, typo-tolerant search on 127.0.0.1:7700, for Laravel Scout or any app. Each site gets its own key."},
+		{ID: "typesense", Name: "Typesense", Installed: s.searchKey(store.SearchTypesense) != "", Search: true,
+			Blurb: "Search on 127.0.0.1:8108, for Laravel Scout or any app. Each site gets its own key."},
 	} {
 		if j, err := s.st.LatestJob(sv.ID + "-install"); err == nil {
 			sv.Job = &j
@@ -118,6 +124,9 @@ func (s *Server) databasesPage(w http.ResponseWriter, r *http.Request, sess stor
 		}
 		if x.Redis {
 			d.RedisSites = append(d.RedisSites, x)
+		}
+		if x.Search != "" {
+			d.SearchSites = append(d.SearchSites, x)
 		}
 	}
 	s.render(w, r, "databases", http.StatusOK, pageFor(sess, "Databases", "databases", d))
@@ -152,6 +161,20 @@ func (s *Server) installService(w http.ResponseWriter, r *http.Request, _ store.
 		}
 		title, key = "Install Redis", keyRedisInstalled
 		fn = func(ctx context.Context, log io.Writer) error { return s.deployer.InstallRedis(ctx, log, pw) }
+	case store.SearchMeilisearch, store.SearchTypesense:
+		sk := map[string]string{store.SearchMeilisearch: keyMeiliKey, store.SearchTypesense: keyTypesenseKey}[which]
+		adminKey, _ := s.st.Setting(sk)
+		if adminKey == "" {
+			adminKey = laravel.NewPassword()
+			if err := s.st.SetSetting(sk, adminKey); err != nil {
+				s.serverError(w, err)
+				return
+			}
+		}
+		title, key = "Install "+laravel.SearchLabel(which), which+"_installed"
+		fn = func(ctx context.Context, log io.Writer) error {
+			return s.deployer.InstallSearch(ctx, log, which, adminKey)
+		}
 	default:
 		http.NotFound(w, r)
 		return

@@ -378,6 +378,8 @@ func (d *Deployer) Delete(ctx context.Context, w io.Writer, site store.Site) err
 	q := shell.Quote
 	step(w, "Removing Nginx config")
 	ng := fmt.Sprintf(`rm -f %s %s
+`+removeAliasesNginx(site.Domain)+`
+`+removeProtectFiles(site.Domain)+`
 if command -v nginx >/dev/null 2>&1; then nginx -t && service nginx reload; fi`,
 		q(nginxEnabledPath(site.Domain)), q(NginxConfigPath(site.Domain)))
 	if err := d.run(ctx, w, ng, executor.Options{}); err != nil {

@@ -48,13 +48,6 @@ func (s *Server) useRedis(w http.ResponseWriter, r *http.Request, _ store.Sessio
 				return err
 			}
 			cur.Redis = true
-			// Long-running processes read the environment when they start.
-			switch {
-			case cur.HasApp():
-				return s.deployer.StartApp(ctx, log, cur)
-			case cur.IsLaravel() && (cur.WorkerCount > 0 || cur.Scheduler):
-				return s.deployer.ApplyLaravelProcesses(ctx, log, cur)
-			}
-			return nil
+			return s.restartForEnv(ctx, log, cur)
 		})
 }

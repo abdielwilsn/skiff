@@ -92,6 +92,8 @@ func (d *Deployer) SwitchNginx(ctx context.Context, w io.Writer, site store.Site
 	script := fmt.Sprintf(`cat > %[1]s
 ln -sfn %[1]s %[2]s
 rm -f %[3]s %[4]s
+`+removeAliasesNginx(oldDomain)+`
+`+removeProtectFiles(oldDomain)+`
 nginx -t
 service nginx reload
 echo "Serving %[5]s; %[6]s is no longer served"`,
@@ -103,9 +105,7 @@ echo "Serving %[5]s; %[6]s is no longer served"`,
 	if err := d.run(ctx, w, script, executor.Options{Stdin: strings.NewReader(NginxConfig(site))}); err != nil {
 		return err
 	}
-	if err := d.cacheAssets(ctx, w, site); err != nil {
-		fmt.Fprintf(w, "Couldn't add caching for /build/: %v\n", err)
-	}
+	d.restoreNginxExtras(ctx, w, site)
 	return nil
 }
 
@@ -169,6 +169,14 @@ done
 	case site.IsLaravel() && (site.WorkerCount > 0 || site.Scheduler):
 		if err := d.ApplyLaravelProcesses(ctx, w, site); err != nil {
 			return fmt.Errorf("queue workers/scheduler: %w", err)
+		}
+	}
+	if err := d.RestartDaemons(ctx, w, site); err != nil {
+		return fmt.Errorf("daemons: %w", err)
+	}
+	if len(site.Crons) > 0 {
+		if err := d.ApplyCrons(ctx, w, site); err != nil {
+			return fmt.Errorf("cron jobs: %w", err)
 		}
 	}
 

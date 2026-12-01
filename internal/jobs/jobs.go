@@ -34,9 +34,18 @@ type Runner struct {
 	logDir string
 	ctx    context.Context
 
-	mu    sync.Mutex
-	queue []item
-	wake  chan struct{}
+	mu     sync.Mutex
+	queue  []item
+	wake   chan struct{}
+	onDone func(id int64, err error)
+}
+
+// SetOnDone sets a function called after every job finishes and its final
+// status is saved (for notifications). It must not block for long.
+func (r *Runner) SetOnDone(fn func(id int64, err error)) {
+	r.mu.Lock()
+	r.onDone = fn
+	r.mu.Unlock()
 }
 
 func NewRunner(ctx context.Context, st *store.Store, logDir string) *Runner {
@@ -110,6 +119,12 @@ func (r *Runner) run(it item) {
 		}
 		if serr := r.store.SetJobStatus(it.id, status); serr != nil {
 			slog.Error("save job status", "job", it.id, "err", serr)
+		}
+		r.mu.Lock()
+		fn := r.onDone
+		r.mu.Unlock()
+		if fn != nil {
+			fn(it.id, err)
 		}
 	}
 

@@ -17,7 +17,7 @@
       <li class="list-row env-row{{if eq $e.ID $s.ID}} is-here{{end}}">
         <span class="env-tag{{if $e.IsProduction}} prod{{end}}">{{$e.EnvName}}</span>
         <div class="list-main">
-          <div class="list-title"><a class="truncate" href="/sites/{{$e.ID}}">{{$e.Domain}}</a>{{if eq $e.ID $s.ID}}<span class="badge">This site</span>{{end}}</div>
+          <div class="list-title"><a class="truncate" href="/sites/{{$e.ID}}">{{$e.Domain}}</a>{{if eq $e.ID $s.ID}}<span class="badge">This site</span>{{end}}{{with $e.PreviewPR}}<a class="badge" href="https://github.com/{{$p.Repo}}/pull/{{.}}" target="_blank" rel="noopener noreferrer">{{template "i-github"}} Pull request #{{.}}</a>{{end}}{{if $e.Protect}}<span class="badge" title="Asks for a password">{{template "i-lock"}} Password</span>{{end}}</div>
           <div class="list-sub">
             <span class="meta">{{template "i-branch"}} <span class="mono">{{$e.Branch}}</span></span>
             {{with .Live}}<span class="truncate" title="{{.Commit}}">{{if .Revision}}{{.Revision}}{{else}}Release {{.ID}}{{end}}</span>{{else}}<span>{{if $e.DeployedAt}}Deployed {{ago $e.DeployedAt}}{{else}}Not deployed yet{{end}}</span>{{end}}
@@ -85,6 +85,31 @@
     <div class="card-footer">
       <span>Creating it deploys the branch right away.</span>
       <div class="actions"><button class="btn primary">{{template "i-plus"}} Create environment</button></div>
+    </div>
+  </form>
+</section>
+
+<section class="section" id="previews">
+  <form method="post" action="/sites/{{$p.ID}}/previews" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div class="card-body stack">
+      <div class="card-title-row"><h2>Pull request previews</h2>{{if $p.Previews}}<span class="status tone-ok"><i></i>On</span>{{else}}<span class="badge">Off</span>{{end}}</div>
+      <p class="muted">Every pull request in <code>{{$p.Repo}}</code> gets its own environment at <code>pr-&lt;number&gt;.{{if $p.Previews}}{{$p.Previews}}{{else}}preview.example.com{{end}}</code>: created when it opens, deployed on every push to it, and deleted when it's closed or merged. Each has its own database and a copy of production's <code>.env</code>{{if $p.HTTPS}}, and HTTPS{{end}}{{if $p.Protect}}, and production's password{{end}}. Skiff comments the link on the pull request. Pull requests from forks aren't previewed: their code would run on this server.</p>
+      {{if not $p.AutoDeploy}}
+      <div class="note">{{template "i-alert"}}<span>Turn on <a href="/sites/{{$p.ID}}/settings#autodeploy">push to deploy</a> first; previews use the same GitHub webhook.</span></div>
+      {{else}}
+      <label><span>Domain previews go under</span>
+        <input name="domain" value="{{$p.Previews}}" placeholder="preview.{{$p.Domain}}" spellcheck="false" autocomplete="off" {{if not $p.Previews}}required{{end}}>
+        <span class="field-hint">Point a wildcard DNS record, <code>*.{{if $p.Previews}}{{$p.Previews}}{{else}}preview.{{$p.Domain}}{{end}}</code>, at this server. Up to 5 previews run at once.</span>
+      </label>
+      {{end}}
+    </div>
+    <div class="card-footer">
+      <span>{{if $p.Previews}}Turning previews off keeps the open ones until you delete them.{{else}}Previews cost memory and disk like any site; Skiff runs at most 5.{{end}}</span>
+      <div class="actions">
+        {{if $p.Previews}}<button class="btn ghost" name="on" value="0" formnovalidate>Turn off</button>{{end}}
+        {{if $p.AutoDeploy}}<button class="btn primary" name="on" value="1">{{if $p.Previews}}Save{{else}}Turn on{{end}}</button>{{end}}
+      </div>
     </div>
   </form>
 </section>

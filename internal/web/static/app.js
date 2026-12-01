@@ -316,3 +316,217 @@ document.querySelectorAll("svg.chart[data-points]").forEach((svg) => {
     tip.style.top = (r.top - wrap.top + (ys[best] / 150) * r.height) + "px";
   });
 });
+
+// "Go to" palette: Ctrl+K / ⌘K (or "/") finds sites, pages, settings,
+// actions, recent jobs and docs. The server sends the index (with the
+// words people use for each thing); matches are ranked here as you type.
+(() => {
+  const dlg = document.getElementById("palette");
+  if (!dlg) return;
+  const input = dlg.querySelector("[data-palette-input]");
+  const list = dlg.querySelector("[data-palette-list]");
+  const empty = dlg.querySelector("[data-palette-empty]");
+  let items = [];
+  try { items = JSON.parse(document.getElementById("palette-data").textContent || "[]") || []; } catch { items = []; }
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  document.querySelectorAll("[data-kbd]").forEach((k) => { k.textContent = mac ? "⌘K" : "Ctrl K"; });
+
+  // Recently opened pages, for an empty search.
+  const RECENT = "skiff.recent";
+  const recent = () => { try { return JSON.parse(localStorage.getItem(RECENT) || "[]"); } catch { return []; } };
+  const remember = (url) => {
+    const r = recent().filter((u) => u !== url);
+    r.unshift(url);
+    try { localStorage.setItem(RECENT, JSON.stringify(r.slice(0, 8))); } catch {}
+  };
+  const here = location.pathname + location.hash;
+  if (items.some((it) => it.u === here || it.u === location.pathname)) remember(items.find((it) => it.u === here) ? here : location.pathname);
+
+  const words = (s) => (s || "").toLowerCase().split(/[^a-z0-9.@:_-]+/).filter(Boolean);
+  // Typo tolerance: one edit for words of 4+ letters, two for 8+.
+  const near = (a, b) => {
+    if (Math.abs(a.length - b.length) > 2) return false;
+    const max = a.length >= 8 ? 2 : 1;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      let best = i;
+      for (let j = 1; j <= b.length; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        best = Math.min(best, cur[j]);
+      }
+      if (best > max) return false;
+      prev = cur;
+    }
+    return prev[b.length] <= max;
+  };
+  items.forEach((it) => {
+    it._title = words(it.t); it._sub = words(it.s); it._kw = words(it.k);
+    it._t = (it.t || "").toLowerCase();
+  });
+  const scoreToken = (it, q) => {
+    if (it._title.includes(q)) return 12;
+    if (it._title.some((w) => w.startsWith(q))) return 9;
+    if (it._t.includes(q)) return 7;
+    if (it._kw.includes(q)) return 6;
+    if (it._kw.some((w) => w.startsWith(q)) || it._sub.some((w) => w.startsWith(q))) return 4;
+    if (q.length >= 4 && [...it._title, ...it._kw].some((w) => near(q, w))) return 2;
+    if (q.length >= 3 && (it.k || "").toLowerCase().includes(q)) return 1;
+    return 0;
+  };
+  const GROUPS = ["Actions", "This site", "Sites", "Pages", "Databases", "Recent jobs", "Docs"];
+  let shown = [];
+  let at = 0;
+
+  const icon = (it) => {
+    if ((it.i || "").startsWith("site:")) {
+      const m = document.createElement("span");
+      m.className = "monogram sm";
+      m.textContent = it.i.slice(5);
+      return m;
+    }
+    const t = dlg.querySelector('template[data-icon="' + (it.i || "i-arrow") + '"]') || dlg.querySelector('template[data-icon="i-grid"]');
+    return t.content.firstElementChild.cloneNode(true);
+  };
+  const render = (groups) => {
+    list.textContent = "";
+    shown = [];
+    groups.forEach(([name, its]) => {
+      if (!its.length) return;
+      const h = document.createElement("div");
+      h.className = "palette-group";
+      h.textContent = name;
+      list.appendChild(h);
+      its.forEach((it) => {
+        const a = document.createElement("a");
+        a.href = it.u;
+        a.className = "palette-item";
+        a.setAttribute("role", "option");
+        if (it.x) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+        a.appendChild(icon(it));
+        const main = document.createElement("span");
+        main.className = "palette-main";
+        const strong = document.createElement("strong");
+        strong.textContent = it.t;
+        main.appendChild(strong);
+        if (it.s) { const sub = document.createElement("span"); sub.textContent = it.s; main.appendChild(sub); }
+        a.appendChild(main);
+        if (it.p) { const k = document.createElement("span"); k.className = "palette-tag"; k.textContent = "Action"; a.appendChild(k); }
+        if (it.x) { const k = document.createElement("span"); k.className = "palette-tag"; k.textContent = "Docs ↗"; a.appendChild(k); }
+        a._item = it;
+        list.appendChild(a);
+        shown.push(a);
+      });
+    });
+    empty.hidden = shown.length > 0;
+    at = 0;
+    mark();
+  };
+  const mark = () => {
+    shown.forEach((a, i) => a.classList.toggle("active", i === at));
+    if (shown[at]) shown[at].scrollIntoView({ block: "nearest" });
+  };
+  const search = () => {
+    const q = words(input.value);
+    if (!q.length) {
+      const byURL = new Map(items.map((it) => [it.u, it]));
+      const rec = recent().map((u) => byURL.get(u)).filter(Boolean).slice(0, 5);
+      const site = items.filter((it) => it.h && !it.p).slice(0, 6);
+      const actions = items.filter((it) => it.p).slice(0, 3);
+      const pages = items.filter((it) => it.g === "Pages").slice(0, 6);
+      render([["Recent", rec], ["Actions", actions], ["This site", site.filter((it) => !rec.includes(it))], ["Pages", pages.filter((it) => !rec.includes(it))]]);
+      return;
+    }
+    const scored = [];
+    items.forEach((it) => {
+      let total = 0;
+      for (const t of q) {
+        const s = scoreToken(it, t);
+        if (!s) return;
+        total += s;
+      }
+      if (it.h) total += 2;
+      // "deploy" means the Deploy action more than "Push to deploy".
+      if (it._title[0] && it._title[0].startsWith(q[0])) total += it.p ? 4 : 2;
+      if (it.g === "Docs" || it.g === "Recent jobs") total -= 2;
+      scored.push([total, it]);
+    });
+    scored.sort((a, b) => b[0] - a[0]);
+    const top = scored.slice(0, 30).map((x) => x[1]);
+    // The best match leads; the rest are grouped.
+    const best = top.slice(0, 1);
+    const rest = top.slice(1);
+    render([["Best match", best], ...GROUPS.map((g) => [g, rest.filter((it) => it.g === g)])]);
+  };
+  const go = (a) => {
+    if (!a) return;
+    const it = a._item;
+    remember(it.u);
+    if (!it.p) { if (it.x) window.open(it.u, "_blank", "noopener"); else location.href = it.u; return; }
+    if (it.c && !window.confirm(it.c)) return;
+    const f = document.createElement("form");
+    f.method = "post";
+    f.action = it.u;
+    const add = (n, v) => { const i = document.createElement("input"); i.type = "hidden"; i.name = n; i.value = v; f.appendChild(i); };
+    add("csrf", document.getElementById("palette-csrf").value);
+    if (it.f) { const [n, v] = it.f.split("="); add(n, v); }
+    document.body.appendChild(f);
+    f.submit();
+  };
+  const open = () => {
+    if (dlg.open) return;
+    input.value = "";
+    search();
+    dlg.showModal();
+    input.focus();
+  };
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-palette-open]")) open();
+    else if (e.target === dlg) dlg.close();
+  });
+  list.addEventListener("click", (e) => {
+    const a = e.target.closest(".palette-item");
+    if (!a) return;
+    if (a._item.p || a._item.x) e.preventDefault();
+    if (a._item.p || a._item.x) go(a); else remember(a._item.u);
+  });
+  document.addEventListener("keydown", (e) => {
+    const el = document.activeElement;
+    const typing = el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+    if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) { e.preventDefault(); dlg.open ? dlg.close() : open(); }
+    else if (e.key === "/" && !typing && !dlg.open) { e.preventDefault(); open(); }
+  });
+  input.addEventListener("input", search);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); at = Math.min(at + 1, shown.length - 1); mark(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); at = Math.max(at - 1, 0); mark(); }
+    else if (e.key === "Enter") { e.preventDefault(); go(shown[at]); }
+  });
+  list.addEventListener("mousemove", (e) => {
+    const a = e.target.closest(".palette-item");
+    const i = shown.indexOf(a);
+    if (i >= 0 && i !== at) { at = i; mark(); }
+  });
+})();
+
+// Example buttons that fill in a form: <button data-fill='{"name":"…"}'>.
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-fill]");
+  if (!b) return;
+  const form = b.closest("form");
+  let values;
+  try { values = JSON.parse(b.dataset.fill); } catch { return; }
+  Object.entries(values).forEach(([k, v]) => {
+    const f = form && form.elements[k];
+    if (f) f.value = v;
+  });
+  const first = form && form.querySelector("input:not([type=hidden])");
+  if (first) first.focus();
+});
+
+// Buttons that start something slow show it: <button data-busy-label="Testing…">.
+document.addEventListener("submit", (e) => {
+  const b = e.submitter;
+  if (!b || !b.dataset.busyLabel || e.defaultPrevented) return;
+  setTimeout(() => { b.disabled = true; b.textContent = b.dataset.busyLabel; }, 0);
+});

@@ -285,7 +285,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, sess store.S
 	case d.UseRedis && fw.Kind != store.KindStatic && s.redisPassword() == "":
 		d.Error = "Install Redis on the Databases page first."
 	default:
-		d.Error = s.oldDomainInUse(r.Context(), d.Domain)
+		d.Error = s.domainTaken(r.Context(), d.Domain)
 	}
 	if fw.Kind == store.KindStatic {
 		d.Engine, d.UseRedis = "", false
@@ -457,6 +457,22 @@ type siteData struct {
 	CertDaysLeft  int
 	ACMEEmail     string
 	ACMEStaging   bool // a non-production ACME server is configured
+
+	MaxAliases  int
+	CertMissing []string // the site's domains its certificate doesn't cover
+	HandAdded   []string // names in the Nginx config Skiff didn't add
+
+	MaxDaemons         int
+	MaxDaemonProcesses int
+	DaemonsRunning     map[string]int
+
+	Maintenance bool   // the site is down for maintenance
+	BypassURL   string // the link that lets you in meanwhile ("" if unknown)
+	SearchReady map[string]bool
+	RunningJob  *store.Job // the site's job in progress, if any
+
+	MaxCrons   int
+	CronStates map[string]laravel.CronState
 }
 
 func (s *Server) sitePage(w http.ResponseWriter, r *http.Request, sess store.Session) {
@@ -475,12 +491,19 @@ func (s *Server) sitePage(w http.ResponseWriter, r *http.Request, sess store.Ses
 	d.MaxWorkers = laravel.MaxWorkers
 	d.RedisReady = s.redisPassword() != ""
 	d.RedisPrefix = laravel.RedisPrefix(site.Domain)
+	d.SearchReady = map[string]bool{
+		store.SearchMeilisearch: s.searchKey(store.SearchMeilisearch) != "",
+		store.SearchTypesense:   s.searchKey(store.SearchTypesense) != "",
+	}
 	if !site.HTTPS && site.DeployedAt != nil {
 		d.Cloudflare = s.behindCloudflare(r.Context(), site.Domain)
 	}
-	if site.DeployedAt != nil && !s.cfg.DryRun && (site.HasApp() || site.WorkerCount > 0 || site.Scheduler || site.Reverb || site.Octane) {
+	if site.DeployedAt != nil && !s.cfg.DryRun && (site.HasApp() || site.WorkerCount > 0 || site.Scheduler || site.Reverb || site.Octane || len(site.Daemons) > 0) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		d.Process, _ = s.deployer.Status(ctx, site)
+		if len(site.Daemons) > 0 {
+			d.DaemonsRunning, _ = s.deployer.DaemonStatus(ctx, site)
+		}
 		cancel()
 	}
 	s.render(w, r, "site", http.StatusOK, sitePageFor(sess, site, "overview", "", d))
@@ -534,6 +557,19 @@ func (s *Server) siteSettingsPage(w http.ResponseWriter, r *http.Request, sess s
 func (s *Server) siteBase(site store.Site) siteData {
 	d := siteData{Site: site, Path: laravel.SitePath(site.Domain) + "/current", NginxPath: laravel.NginxConfigPath(site.Domain)}
 	d.Busy, _ = s.st.HasActiveJob(site.ID)
+	if d.Busy {
+		if jobs, err := s.st.SiteJobs(site.ID, 5); err == nil {
+			for i := range jobs {
+				if !jobs[i].Done() {
+					d.RunningJob = &jobs[i]
+				}
+			}
+		}
+	}
+	d.Maintenance = site.InMaintenance()
+	if d.Maintenance {
+		d.BypassURL = site.Scheme() + "://" + site.Domain + "/" + site.Maintenance
+	}
 	return d
 }
 
@@ -544,7 +580,7 @@ func (s *Server) enableHTTPS(w http.ResponseWriter, r *http.Request, _ store.Ses
 	}
 	fail := func(msg string) {
 		setFlash(w, "err", msg)
-		redirect(w, r, s.siteURL(site)+"/settings#https")
+		redirect(w, r, s.siteURL(site)+"/domains#https")
 	}
 	if ok, why := laravel.HTTPSEligible(site.Domain); !ok {
 		fail(why)
@@ -595,7 +631,7 @@ func (s *Server) disableHTTPS(w http.ResponseWriter, r *http.Request, _ store.Se
 	}
 	if busy, _ := s.st.HasActiveJob(site.ID); busy {
 		setFlash(w, "err", "Wait for the running job to finish first.")
-		redirect(w, r, s.siteURL(site)+"/settings#https")
+		redirect(w, r, s.siteURL(site)+"/domains#https")
 		return
 	}
 	siteID := site.ID
@@ -761,7 +797,7 @@ func (s *Server) saveScript(w http.ResponseWriter, r *http.Request, _ store.Sess
 		return
 	}
 	if strings.TrimSpace(r.FormValue("reset")) == "1" {
-		script = laravel.DefaultDeployScript
+		script = laravel.ResetDeployScript(site)
 	}
 	if err := s.st.SetDeployScript(site.ID, script); err != nil {
 		s.serverError(w, err)
@@ -772,9 +808,10 @@ func (s *Server) saveScript(w http.ResponseWriter, r *http.Request, _ store.Sess
 }
 
 type envData struct {
-	Site  store.Site
-	Env   string
-	Error string
+	Site     store.Site
+	Env      string
+	Error    string
+	Versions int // saved versions in the history
 }
 
 func (s *Server) envPage(w http.ResponseWriter, r *http.Request, sess store.Session) {
@@ -788,8 +825,13 @@ func (s *Server) envPage(w http.ResponseWriter, r *http.Request, sess store.Sess
 	env, err := s.deployer.ReadEnv(ctx, site)
 	if err != nil {
 		d.Error = "Could not read .env: " + err.Error()
+	} else if !s.cfg.DryRun {
+		s.recordEnv(site, env, "Changed outside the editor")
 	}
 	d.Env = env
+	if vs, err := s.st.EnvVersions(site.ID, store.EnvVersionsKept); err == nil {
+		d.Versions = len(vs)
+	}
 	s.render(w, r, "site_env", http.StatusOK, sitePageFor(sess, site, "env", "Env variables", d))
 }
 
@@ -800,36 +842,17 @@ func (s *Server) saveEnv(w http.ResponseWriter, r *http.Request, _ store.Session
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	if err := s.deployer.WriteEnv(ctx, site, normalizeText(r.FormValue("env"))); err != nil {
+	content := normalizeText(r.FormValue("env"))
+	if live, err := s.deployer.ReadEnv(ctx, site); err == nil && !s.cfg.DryRun {
+		s.recordEnv(site, live, "Changed outside the editor")
+	}
+	if err := s.deployer.WriteEnv(ctx, site, content); err != nil {
 		setFlash(w, "err", "Could not save .env: "+err.Error())
 		redirect(w, r, s.siteURL(site)+"/env")
 		return
 	}
-	// Long-running processes read the environment when they start.
-	if site.DeployedAt != nil && (site.HasApp() || site.WorkerCount > 0 || site.Scheduler || site.Reverb || site.Octane || laravelPHPFrozen(site)) {
-		setFlash(w, "ok", ".env saved. Restarting so it takes effect.")
-		s.enqueueSiteJob(w, r, site, "restart", "Restart "+site.Domain+" after .env change",
-			func(ctx context.Context, log io.Writer, cur store.Site) error {
-				if cur.HasApp() {
-					return s.deployer.StartApp(ctx, log, cur)
-				}
-				if cur.WorkerCount > 0 || cur.Scheduler {
-					if err := s.deployer.ApplyLaravelProcesses(ctx, log, cur); err != nil {
-						return err
-					}
-				}
-				if cur.Reverb {
-					if _, err := s.deployer.RefreshReverb(ctx, log, cur); err != nil {
-						return err
-					}
-				}
-				s.deployer.RefreshPHP(ctx, log, cur)
-				return nil
-			})
-		return
-	}
-	setFlash(w, "ok", ".env saved.")
-	redirect(w, r, s.siteURL(site)+"/env")
+	s.recordEnv(site, content, "Saved in the editor")
+	s.afterEnvChange(w, r, site, ".env saved.", s.siteURL(site)+"/env")
 }
 
 func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request, _ store.Session) {

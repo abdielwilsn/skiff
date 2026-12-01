@@ -98,6 +98,8 @@ type Server struct {
 	panelDomain string    // cached keyPanelDomain
 	panelAt     time.Time // when panelDomain was read
 	panelLink   string    // where to continue after the panel moves to HTTPS
+
+	notes notifyState
 }
 
 // panelHTTPSDomain returns the panel's HTTPS domain, or "". It is cached for a
@@ -153,6 +155,7 @@ func New(cfg Config) (*Server, error) {
 		limiter:  newLimiter(),
 		twofa:    newTwoFA(),
 	}
+	s.runner.SetOnDone(s.jobFinished)
 	if err := s.loadTemplates(); err != nil {
 		return nil, err
 	}
@@ -262,6 +265,24 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /sites/{id}/domain", s.auth(s.changeDomain))
 	m.HandleFunc("POST /sites/{id}/reverb", s.auth(s.setReverb))
 	m.HandleFunc("POST /sites/{id}/octane", s.auth(s.setOctane))
+	m.HandleFunc("GET /sites/{id}/domains", s.auth(s.siteDomainsPage))
+	m.HandleFunc("POST /sites/{id}/aliases", s.auth(s.addAlias))
+	m.HandleFunc("POST /sites/{id}/aliases/{action}", s.auth(s.aliasAction))
+	m.HandleFunc("POST /sites/{id}/certificate", s.auth(s.renewCert))
+	m.HandleFunc("GET /sites/{id}/processes", s.auth(s.siteProcessesPage))
+	m.HandleFunc("POST /sites/{id}/daemons", s.auth(s.saveDaemon))
+	m.HandleFunc("POST /sites/{id}/daemons/{action}", s.auth(s.daemonAction))
+	m.HandleFunc("POST /sites/{id}/maintenance", s.auth(s.setMaintenance))
+	m.HandleFunc("POST /sites/{id}/search", s.auth(s.useSearch))
+	m.HandleFunc("POST /sites/{id}/crons", s.auth(s.saveCron))
+	m.HandleFunc("POST /sites/{id}/crons/{action}", s.auth(s.cronAction))
+	m.HandleFunc("POST /sites/{id}/protect", s.auth(s.setProtect))
+	m.HandleFunc("GET /sites/{id}/env/history", s.auth(s.envHistoryPage))
+	m.HandleFunc("POST /sites/{id}/env/restore", s.auth(s.restoreEnv))
+	m.HandleFunc("GET /sites/{id}/speed", s.auth(s.siteSpeedPage))
+	m.HandleFunc("POST /sites/{id}/speed/test", s.auth(s.speedTest))
+	m.HandleFunc("POST /sites/{id}/speed/logging", s.auth(s.speedLogging))
+	m.HandleFunc("POST /sites/{id}/previews", s.auth(s.setPreviews))
 
 	m.HandleFunc("GET /databases", s.auth(s.databasesPage))
 	m.HandleFunc("POST /databases", s.auth(s.createDatabase))
@@ -276,6 +297,13 @@ func (s *Server) routes() {
 
 	m.HandleFunc("GET /server", s.auth(s.serverPage))
 	m.HandleFunc("POST /server/tuning", s.auth(s.saveTuning))
+	m.HandleFunc("GET /security", s.auth(s.securityPage))
+	m.HandleFunc("POST /security/firewall", s.auth(s.setFirewall))
+	m.HandleFunc("POST /security/fail2ban", s.auth(s.setFail2ban))
+	m.HandleFunc("POST /security/unban", s.auth(s.unban))
+	m.HandleFunc("POST /security/updates", s.auth(s.setAutoUpdates))
+	m.HandleFunc("GET /notifications", s.auth(s.notificationsPage))
+	m.HandleFunc("POST /notifications", s.auth(s.saveNotifications))
 	m.HandleFunc("GET /backups", s.auth(s.backupsPage))
 	m.HandleFunc("POST /backups/run", s.auth(s.runBackupNow))
 	m.HandleFunc("POST /backups/settings", s.auth(s.saveBackupSettings))
@@ -386,6 +414,12 @@ type page struct {
 	DryRun  bool
 	Version string
 	Data    any
+
+	Running  *store.Job   // a job in progress anywhere, for the top bar
+	SiteJob  *store.Job   // on site pages: the site's job in progress
+	AllSites []store.Site // for the "Go to" palette
+	SiteID   int64        // the current site's id, or 0
+	Palette  []paletteItem
 }
 
 func (s *Server) loadTemplates() error {
@@ -399,6 +433,25 @@ func (s *Server) loadTemplates() error {
 		"engineLabel": engineLabel,
 		"sub64":       func(a, b int64) int64 { return a - b },
 		"duration":    humanDuration,
+		"ms":          humanMs,
+		"now":         time.Now,
+		// cronCal is a cron schedule in systemd's words ("" if invalid).
+		"cronCal": func(s string) string { c, _ := laravel.CronCalendar(s); return c },
+		"until": func(t time.Time) string {
+			if t.IsZero() {
+				return ""
+			}
+			d := time.Until(t).Round(time.Minute)
+			switch {
+			case d < time.Minute:
+				return "in under a minute"
+			case d < time.Hour:
+				return fmt.Sprintf("in %d min", int(d.Minutes()))
+			case d < 48*time.Hour:
+				return fmt.Sprintf("in %d h %d min", int(d.Hours()), int(d.Minutes())%60)
+			}
+			return t.Format("Jan 2, 15:04")
+		},
 		// backupStatus maps a backup's status onto the job status styles.
 		"backupStatus": func(s string) string {
 			switch s {
@@ -484,6 +537,28 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, sta
 	p.Version = s.cfg.Version
 	if p.Site != nil {
 		p.Envs, _ = s.st.Environments(*p.Site)
+		p.SiteID = p.Site.ID
+	}
+	if p.User != "" {
+		p.AllSites, _ = s.st.Sites()
+		if jobs, err := s.st.RecentJobs(8); err == nil {
+			for i := range jobs {
+				if jobs[i].Done() {
+					continue
+				}
+				if p.Running == nil || jobs[i].Status == store.JobRunning {
+					p.Running = &jobs[i]
+				}
+				if p.Site != nil && jobs[i].SiteID != nil && *jobs[i].SiteID == p.Site.ID {
+					p.SiteJob = &jobs[i]
+				}
+			}
+		}
+		// The job page shows its own progress.
+		if name == "job" {
+			p.Running, p.SiteJob = nil, nil
+		}
+		p.Palette = s.paletteItems(p)
 	}
 	t, ok := s.pages[name]
 	if !ok {

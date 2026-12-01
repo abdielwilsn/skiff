@@ -1,0 +1,55 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$s := $d.Site}}
+{{$csrf := .CSRF}}
+<div class="page-head">
+  <div>
+    <h1>.env history</h1>
+    <p class="page-sub">Every version of <strong>{{$s.Domain}}</strong>'s <code>.env</code> that Skiff has seen: saved in the editor, written by Skiff (a database, Redis, a domain change) or changed on the server. The last {{$d.Kept}} are kept.</p>
+  </div>
+  <a class="btn" href="/sites/{{$s.ID}}/env">{{template "i-env"}} Edit .env</a>
+</div>
+{{with $d.Error}}{{template "flash" (dict "Kind" "err" "Msg" .)}}{{end}}
+
+<div class="card">
+{{if $d.Versions}}
+  <ul class="list">
+  {{range $d.Versions}}
+    <li class="daemon-row">
+      <details class="disclosure">
+        <summary class="list-row">
+          <div class="list-main">
+            <div class="list-title"><strong>{{.CreatedAt.Format "Jan 2, 2006 15:04"}}</strong>{{if .Live}}<span class="badge solid">Live now</span>{{end}}<span class="subtle small">{{.Note}}</span></div>
+            <div class="list-sub env-diff">
+              {{if .First}}<span class="muted">The oldest version kept.</span>
+              {{else if .Change.Empty}}<span class="muted">Only comments or spacing changed.</span>
+              {{else}}
+                {{range .Change.Added}}<span class="chg add" title="Added">+ {{.}}</span>{{end}}
+                {{range .Change.Changed}}<span class="chg mod" title="Changed">~ {{.}}</span>{{end}}
+                {{range .Change.Removed}}<span class="chg del" title="Removed">− {{.}}</span>{{end}}
+              {{end}}
+            </div>
+          </div>
+          <div class="list-side"><span class="link small">Show</span></div>
+        </summary>
+        <div class="card-body stack daemon-edit">
+          <textarea class="code" rows="14" readonly spellcheck="false" aria-label=".env as of {{.CreatedAt.Format "Jan 2 15:04"}}">{{.Content}}</textarea>
+          {{if not .Live}}
+          <form method="post" action="/sites/{{$s.ID}}/env/restore" class="form-actions" data-confirm="Put this version of .env back? The current one stays in the history.">
+            <input type="hidden" name="csrf" value="{{$csrf}}">
+            <input type="hidden" name="version" value="{{.ID}}">
+            <span class="muted small">Restoring restarts what reads <code>.env</code> when it starts (workers, the app, daemons).</span>
+            <span class="spacer"></span>
+            <button class="btn primary">Restore this version</button>
+          </form>
+          {{end}}
+        </div>
+      </details>
+    </li>
+  {{end}}
+  </ul>
+{{else}}
+  <div class="list-empty">No versions yet. They're kept from the next time <code>.env</code> is saved or changes.</div>
+{{end}}
+</div>
+{{end}}

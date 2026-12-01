@@ -1,0 +1,109 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$s := $d.Site}}
+{{$csrf := .CSRF}}
+{{$t := $d.Timings}}
+<div class="page-head">
+  <div>
+    <h1>Speed</h1>
+    <p class="page-sub">How fast <strong>{{$s.Domain}}</strong> answers real visitors, and a test with advice on making it faster.</p>
+  </div>
+</div>
+<nav class="pill-nav" aria-label="Sections"><a href="#traffic">Last 24 hours</a><a href="#test">Speed test</a></nav>
+
+<section id="traffic">
+  <div class="section-head"><h2>Last 24 hours</h2><span class="hint">Pages only, not images, CSS or JavaScript.</span></div>
+  {{if not $s.DeployedAt}}
+  <div class="card"><div class="list-empty">Deploy the site first.</div></div>
+  {{else if $d.TimingsErr}}
+  <div class="flash flash-err">{{template "i-alert"}}<div>{{$d.TimingsErr}}</div></div>
+  {{else if not $t}}
+  <div class="card"><div class="list-empty">Response times show here on a server (not in dry-run mode).</div></div>
+  {{else if not $t.Logging}}
+  <div class="card">
+    <div class="card-body stack">
+      <p class="muted">Skiff hasn't been logging this site's response times yet. They're logged from its next deploy, or start now:</p>
+    </div>
+    <div class="card-footer"><span>Nginx writes one short line per page request to <code>/var/log/nginx/skiff-{{$s.Domain}}.timing.log</code>, rotated daily.</span>
+      <form method="post" action="/sites/{{$s.ID}}/speed/logging" class="actions"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn primary" {{if $d.Busy}}disabled{{end}}>Start measuring</button></form>
+    </div>
+  </div>
+  {{else if eq $t.Requests 0}}
+  <div class="card"><div class="list-empty">No page requests in the last 24 hours yet. Open the site, or run a speed test below.</div></div>
+  {{else}}
+  <div class="stat-row speed-stats">
+    <div class="card stat"><span class="stat-label">Requests</span><strong>{{$t.Requests}}</strong><span class="stat-sub">pages, last 24 h</span></div>
+    <div class="card stat"><span class="stat-label">Typical response</span><strong>{{ms $t.P50}}</strong><span class="stat-sub">median</span></div>
+    <div class="card stat"><span class="stat-label">Slowest 5%</span><strong>{{ms $t.P95}}</strong><span class="stat-sub">take longer than this</span></div>
+    <div class="card stat"><span class="stat-label">Server errors</span><strong class="{{if index $t.Status "5xx"}}err-text{{end}}">{{index $t.Status "5xx"}}</strong><span class="stat-sub">{{index $t.Status "4xx"}} not found or refused (4xx)</span></div>
+  </div>
+  <div class="card chart-card">
+    <div class="chart-head"><span class="chart-title">Average response time, by hour</span><span class="subtle small">up to {{ms $d.BarMax}}</span></div>
+    <svg class="speed-bars" viewBox="0 0 640 132" preserveAspectRatio="none" role="img" aria-label="Average response time per hour over the last 24 hours">
+      <line class="chart-base" x1="0" y1="120" x2="640" y2="120"/>
+      {{range $d.Bars}}<rect class="speed-bar" x="{{printf "%.1f" .X}}" y="{{printf "%.1f" .Y}}" width="{{printf "%.1f" .W}}" height="{{printf "%.1f" .H}}" rx="2"><title>{{.Label}}</title></rect>{{end}}
+    </svg>
+    <div class="chart-x"><span>24 h ago</span><span>now</span></div>
+  </div>
+  <div class="grid-2 section">
+    <div class="card">
+      <div class="card-body"><h3>Slowest pages</h3><p class="muted small">Average, for pages opened at least 3 times. Numbers in paths are grouped as <code>:id</code>.</p></div>
+      {{if $t.Slowest}}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Page</th><th class="num">Average</th><th class="num">Slowest</th><th class="num">Requests</th></tr></thead>
+        <tbody>{{range $t.Slowest}}<tr><td class="mono truncate-cell" title="{{.Path}}">{{.Path}}</td><td class="num">{{ms .Avg}}</td><td class="num">{{ms .Max}}</td><td class="num">{{.Requests}}{{if .Errors}} <span class="err-text">({{.Errors}} errors)</span>{{end}}</td></tr>{{end}}</tbody>
+      </table></div>
+      {{else}}<div class="list-empty">Not enough requests yet.</div>{{end}}
+    </div>
+    <div class="card">
+      <div class="card-body"><h3>Busiest pages</h3><p class="muted small">Speeding these up helps the most visitors.</p></div>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Page</th><th class="num">Requests</th><th class="num">Average</th></tr></thead>
+        <tbody>{{range $t.Busiest}}<tr><td class="mono truncate-cell" title="{{.Path}}">{{.Path}}</td><td class="num">{{.Requests}}</td><td class="num">{{ms .Avg}}</td></tr>{{end}}</tbody>
+      </table></div>
+    </div>
+  </div>
+  {{end}}
+</section>
+
+<section class="section" id="test">
+  <div class="section-head"><h2>Speed test</h2>{{with $d.Test}}<span class="hint">Last run {{ago .At}}</span>{{end}}</div>
+  <form method="post" action="/sites/{{$s.ID}}/speed/test" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div class="card-body stack">
+      <p class="muted">Loads a page five times from this server, then every file it uses, and checks what slows it down: the server's response time, compression, browser caching and page weight.</p>
+      <div class="alias-form">
+        <label class="grow"><span class="sr-only">Page to test</span><span class="input-prefix"><span>{{$s.Scheme}}://{{$s.Domain}}</span><input name="path" value="{{$d.Path}}" spellcheck="false" autocomplete="off"></span></label>
+        <button class="btn primary" {{if or (not $s.DeployedAt) $d.DryRun}}disabled{{end}} data-busy-label="Testing…">Run speed test</button>
+      </div>
+    </div>
+    {{with $d.Test}}
+    {{if .Error}}
+    <div class="card-body"><div class="flash flash-err">{{template "i-alert"}}<div>{{.Error}}</div></div></div>
+    {{else}}
+    <div class="card-body stack speed-result">
+      <div class="stat-row">
+        <div class="stat"><span class="stat-label">Time to first byte</span><strong class="{{if gt .TTFB 800000000}}err-text{{else if gt .TTFB 200000000}}text-warn{{else}}text-ok{{end}}">{{ms .TTFB}}</strong><span class="stat-sub">{{ms .TTFBMin}}–{{ms .TTFBMax}} over {{.Runs}} loads</span></div>
+        <div class="stat"><span class="stat-label">Whole page</span><strong>{{ms .Total}}</strong><span class="stat-sub">HTML downloaded{{if .Connect}}, {{ms .Connect}} to connect{{end}}</span></div>
+        <div class="stat"><span class="stat-label">Page weight</span><strong>{{bytes .Weight}}</strong><span class="stat-sub">HTML + {{len .Assets}} files, as sent</span></div>
+        <div class="stat"><span class="stat-label">Response</span><strong>{{.Status}}</strong><span class="stat-sub">{{.Protocol}}{{with .Encoding}}, {{.}}{{else}}, not compressed{{end}}</span></div>
+      </div>
+      {{with .Redirects}}<p class="muted small">Redirected to {{range $i, $r := .}}{{if $i}} → {{end}}<code>{{$r}}</code>{{end}}.</p>{{end}}
+      <ul class="advice">
+        {{range .Advice}}<li class="advice-{{.Level}}">{{if eq .Level "ok"}}{{template "i-check"}}{{else}}{{template "i-alert"}}{{end}}<div><strong>{{.Title}}</strong>{{with .Body}}<p>{{.}}</p>{{end}}{{with .Link}}<a class="link small" href="{{.}}">Fix it {{template "i-arrow"}}</a>{{end}}</div></li>{{end}}
+      </ul>
+      {{if .Assets}}
+      <details class="disclosure"><summary class="link small">Files the page loads ({{len .Assets}})</summary>
+        <div class="table-wrap"><table class="table">
+          <thead><tr><th>File</th><th class="num">Size</th><th>Compressed</th><th>Browsers keep it</th></tr></thead>
+          <tbody>{{range .Assets}}<tr><td class="mono truncate-cell" title="{{.Path}}">{{.Path}}</td><td class="num">{{bytes .Size}}</td><td>{{with .Encoding}}{{.}}{{else}}<span class="muted">no</span>{{end}}</td><td>{{if .MaxAge}}{{duration .MaxAge}}{{else}}<span class="text-warn">checks back each visit</span>{{end}}</td></tr>{{end}}</tbody>
+        </table></div>
+      </details>
+      {{end}}
+      <p class="field-hint">Measured from {{.Measured}}.</p>
+    </div>
+    {{end}}
+    {{end}}
+  </form>
+</section>
+{{end}}
