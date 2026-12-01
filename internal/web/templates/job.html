@@ -15,8 +15,18 @@
   </div>
 </div>
 <div id="job-next" class="flash flash-ok" hidden>{{template "i-check"}}<div class="grow">Done. The panel has moved to its new address.</div><a class="btn primary small" id="job-next-link" href="/">Continue</a></div>
+<section class="card timeline-card" id="job-timeline" hidden>
+  <div class="card-body">
+    <div class="card-title-row"><h2>Steps</h2><span class="subtle small" id="job-steps-total"></span></div>
+    <ol class="timeline" id="job-steps" aria-label="Steps of this job and how long each took"></ol>
+  </div>
+</section>
+<details class="disclosure log-disclosure" id="job-log-box" open>
+<summary class="link small">Full log</summary>
 <div class="terminal">
   <div class="terminal-bar"><span class="dots"><i></i><i></i><i></i></span><span>Logs</span><span class="spacer"></span><span class="mono">job-{{$d.Job.ID}}.log</span></div>
   <pre id="job-log" class="log" data-job="{{$d.Job.ID}}" tabindex="0" aria-live="polite"></pre>
 </div>
+</details>
+<template id="tl-icons"><span data-s="done">{{template "i-check"}}</span><span data-s="failed">{{template "i-alert"}}</span></template>
 {{end}}

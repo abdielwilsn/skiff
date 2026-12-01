@@ -100,6 +100,7 @@ type Server struct {
 	panelLink   string    // where to continue after the panel moves to HTTPS
 
 	notes notifyState
+	ovc   overviewCache
 }
 
 // panelHTTPSDomain returns the panel's HTTPS domain, or "". It is cached for a
@@ -229,6 +230,7 @@ func (s *Server) routes() {
 
 	m.HandleFunc("GET /{$}", s.auth(s.dashboard))
 	m.HandleFunc("POST /server/provision", s.auth(s.provision))
+	m.HandleFunc("POST /checklist/hide", s.auth(s.hideChecklist))
 	m.HandleFunc("GET /repos", s.auth(s.reposPage))
 
 	m.HandleFunc("GET /sites/new", s.auth(s.newSitePage))
@@ -266,6 +268,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /sites/{id}/reverb", s.auth(s.setReverb))
 	m.HandleFunc("POST /sites/{id}/octane", s.auth(s.setOctane))
 	m.HandleFunc("GET /sites/{id}/domains", s.auth(s.siteDomainsPage))
+	m.HandleFunc("GET /sites/{id}/icon", s.auth(s.siteIconHandler))
 	m.HandleFunc("POST /sites/{id}/aliases", s.auth(s.addAlias))
 	m.HandleFunc("POST /sites/{id}/aliases/{action}", s.auth(s.aliasAction))
 	m.HandleFunc("POST /sites/{id}/certificate", s.auth(s.renewCert))
@@ -285,6 +288,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /sites/{id}/previews", s.auth(s.setPreviews))
 
 	m.HandleFunc("GET /databases", s.auth(s.databasesPage))
+	m.HandleFunc("GET /databases/browse", s.auth(s.browserPage))
+	m.HandleFunc("POST /databases/browse", s.auth(s.browserPage))
+	m.HandleFunc("GET /databases/browse/export", s.auth(s.exportTable))
 	m.HandleFunc("POST /databases", s.auth(s.createDatabase))
 	m.HandleFunc("POST /services/{service}/install", s.auth(s.installService))
 	m.HandleFunc("POST /databases/{id}/retry", s.auth(s.retryDatabase))
@@ -420,6 +426,7 @@ type page struct {
 	AllSites []store.Site // for the "Go to" palette
 	SiteID   int64        // the current site's id, or 0
 	Palette  []paletteItem
+	Theme    string // "light", "dark", or "" to follow the system
 }
 
 func (s *Server) loadTemplates() error {
@@ -434,7 +441,18 @@ func (s *Server) loadTemplates() error {
 		"sub64":       func(a, b int64) int64 { return a - b },
 		"duration":    humanDuration,
 		"ms":          humanMs,
-		"now":         time.Now,
+		"add":         func(a, b int) int { return a + b },
+		"sub":         func(a, b int) int { return a - b },
+		"maxRows":     func() int { return laravel.MaxResultRows },
+		"pct": func(a, b int) int {
+			if b == 0 {
+				return 0
+			}
+			return a * 100 / b
+		},
+		"revHash":    func(rev string) string { h, _, _ := strings.Cut(rev, " "); return h },
+		"revSubject": func(rev string) string { _, sub, _ := strings.Cut(rev, " "); return sub },
+		"now":        time.Now,
 		// cronCal is a cron schedule in systemd's words ("" if invalid).
 		"cronCal": func(s string) string { c, _ := laravel.CronCalendar(s); return c },
 		"until": func(t time.Time) string {
@@ -530,6 +548,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, sta
 		http.SetCookie(w, &http.Cookie{Name: "skiff_flash", Path: "/", MaxAge: -1})
 	}
 	p.DryRun = s.cfg.DryRun
+	// The theme picked in the account menu (app.js sets the cookie), so the
+	// page arrives in it without a flash.
+	if c, err := r.Cookie("skiff_theme"); err == nil && (c.Value == "light" || c.Value == "dark") {
+		p.Theme = c.Value
+	}
 	p.Host = r.Host
 	if h, _, err := net.SplitHostPort(r.Host); err == nil {
 		p.Host = h

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"skiff/internal/store"
 )
@@ -173,5 +174,31 @@ func TestPaletteIndex(t *testing.T) {
 	}
 	if find("Two-factor login") == nil || find("Cron jobs") == nil || find("Troubleshooting") == nil {
 		t.Error("pages, sections or docs missing")
+	}
+}
+
+func TestOverviewLivePicture(t *testing.T) {
+	s, f := newFakeServer(t)
+	site := laravelSiteWithDatabases(t, s)
+	now := time.Now().Unix() / 3600
+	f.respond = func(script string, w io.Writer) bool {
+		switch {
+		case strings.Contains(script, "SKIFF_AWK") || strings.Contains(script, "skiff:timing begin"):
+			fmt.Fprintf(w, "logging\nn 40\nst 2xx 39\nst 5xx 1\nms 30 30\nms 300 10\nu 40 3000 300 1 /\nh %d 20 600 0\nh %d 20 2400 1\n", now-1, now)
+			return true
+		case strings.Contains(script, ".skiff-revision") && strings.Contains(script, "releases"):
+			io.WriteString(w, "20261201100000|a1b2c3d Fix the checkout|0123456789abcdef0123456789abcdef01234567|current\n")
+			return true
+		}
+		return false
+	}
+	page := siteGet(t, s, s.sitePage, site.ID)
+	for _, want := range []string{`class="spark-line" d="M`, "Response time · last 24 h", "<strong>40</strong>", `data-site-icon="/sites/`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("overview lacks %q", want)
+		}
+	}
+	if line, _, pts := spark(nil); line != "" || pts != nil {
+		t.Error("spark of nothing should be empty")
 	}
 }

@@ -160,6 +160,7 @@
           if (stick) log.scrollTop = log.scrollHeight;
           setStatus(status, d.status);
           if (d.duration) duration.textContent = d.duration;
+          if (d.steps && d.steps.length) renderSteps(d.steps, d.done, d.status);
           if (d.link) {
             var next = document.getElementById("job-next");
             var a = document.getElementById("job-next-link");
@@ -171,6 +172,57 @@
         })
         .catch(function () { setTimeout(poll, 3000); });
     };
+    // The job as a timeline: each "==>" step, its state and how long it
+    // took, with a bar to scale against the longest step.
+    var timeline = document.getElementById("job-timeline");
+    var stepsList = document.getElementById("job-steps");
+    var stepsTotal = document.getElementById("job-steps-total");
+    var icons = document.getElementById("tl-icons");
+    var fmtMs = function (ms) {
+      if (ms < 1000) return ms + " ms";
+      var s = ms / 1000;
+      if (s < 60) return (s < 10 ? s.toFixed(1) : Math.round(s)) + " s";
+      return Math.floor(s / 60) + " min " + Math.round(s % 60) + " s";
+    };
+    var renderSteps = function (steps, done, jobStatus) {
+      timeline.hidden = false;
+      var max = 1, total = 0;
+      steps.forEach(function (st) { max = Math.max(max, st.ms); total += st.ms; });
+      stepsList.textContent = "";
+      steps.forEach(function (st) {
+        var li = document.createElement("li");
+        li.className = "tl-step tl-" + st.s;
+        var mark = document.createElement("span");
+        mark.className = "tl-mark";
+        if (st.s === "running") {
+          mark.innerHTML = '<span class="status tone-info pulse"><i></i></span>';
+        } else {
+          var ic = icons.content.querySelector('[data-s="' + (st.s === "failed" ? "failed" : "done") + '"]');
+          if (ic) mark.appendChild(ic.firstElementChild.cloneNode(true));
+        }
+        var name = document.createElement("span");
+        name.className = "tl-name";
+        name.textContent = st.t;
+        var bar = document.createElement("span");
+        bar.className = "tl-bar";
+        var fill = document.createElement("i");
+        fill.style.width = Math.max(2, (st.ms / max) * 100) + "%";
+        bar.appendChild(fill);
+        var time = document.createElement("span");
+        time.className = "tl-time";
+        time.textContent = (st.s === "running" ? "" : "") + fmtMs(st.ms);
+        var share = total ? Math.round((st.ms / total) * 100) : 0;
+        li.title = st.t + ": " + fmtMs(st.ms) + (steps.length > 1 ? " (" + share + "% of the time)" : "") + (st.s === "running" ? ", still running" : st.s === "failed" ? ", failed here" : "");
+        li.append(mark, name, bar, time);
+        stepsList.appendChild(li);
+      });
+      stepsTotal.textContent = (done ? (jobStatus === "failed" ? "Failed after " : "Finished in ") : "Running for ") + fmtMs(total);
+      // A finished, successful job needs its log less; a failed one more.
+      var box = document.getElementById("job-log-box");
+      if (done && box && !box.dataset.touched) box.open = jobStatus === "failed";
+    };
+    var logBox = document.getElementById("job-log-box");
+    if (logBox) logBox.addEventListener("toggle", function () { logBox.dataset.touched = "1"; });
     poll();
   }
 
@@ -461,6 +513,7 @@ document.querySelectorAll("svg.chart[data-points]").forEach((svg) => {
   const go = (a) => {
     if (!a) return;
     const it = a._item;
+    if (it.u.startsWith("#theme=")) { setTheme(it.u.slice(7)); dlg.close(); return; }
     remember(it.u);
     if (!it.p) { if (it.x) window.open(it.u, "_blank", "noopener"); else location.href = it.u; return; }
     if (it.c && !window.confirm(it.c)) return;
@@ -529,4 +582,48 @@ document.addEventListener("submit", (e) => {
   const b = e.submitter;
   if (!b || !b.dataset.busyLabel || e.defaultPrevented) return;
   setTimeout(() => { b.disabled = true; b.textContent = b.dataset.busyLabel; }, 0);
+});
+
+// Sites' own icons replace their initial once they've loaded (a site without
+// one keeps the letter).
+document.querySelectorAll("[data-site-icon]").forEach((m) => {
+  const img = new Image();
+  img.alt = "";
+  img.decoding = "async";
+  img.onload = () => { if (img.naturalWidth > 0) { m.textContent = ""; m.appendChild(img); m.classList.add("has-icon"); } };
+  img.src = m.dataset.siteIcon;
+});
+
+// Bars sized from data (inline style attributes are blocked by the CSP).
+document.querySelectorAll("[data-pct]").forEach((el) => { el.style.width = Math.max(0, Math.min(100, Number(el.dataset.pct) || 0)) + "%"; });
+
+// Small form helpers: <select data-autosubmit>, <input data-toggle="#id">
+// (shows #id while checked), <textarea data-submit-shortcut> (Ctrl/⌘+Enter).
+document.querySelectorAll("select[data-autosubmit]").forEach((s) => s.addEventListener("change", () => s.form.submit()));
+document.querySelectorAll("input[data-toggle]").forEach((c) => {
+  const t = document.querySelector(c.dataset.toggle);
+  if (!t) return;
+  const sync = () => { t.hidden = !c.checked; };
+  c.addEventListener("change", sync);
+  sync();
+});
+document.querySelectorAll("textarea[data-submit-shortcut]").forEach((t) => t.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); t.form.requestSubmit(); }
+}));
+
+// Theme: System, Light or Dark (account menu, or "dark theme" in Ctrl+K).
+// Kept in a cookie so the server renders pages in it, without a flash.
+function setTheme(t) {
+  if (t === "light" || t === "dark") {
+    document.documentElement.dataset.theme = t;
+    document.cookie = "skiff_theme=" + t + "; path=/; max-age=31536000; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+  } else {
+    delete document.documentElement.dataset.theme;
+    document.cookie = "skiff_theme=; path=/; max-age=0; SameSite=Lax";
+  }
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.themeSet === (t || ""))));
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-theme-set]");
+  if (b) { e.preventDefault(); setTheme(b.dataset.themeSet); }
 });

@@ -1,0 +1,128 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$csrf := .CSRF}}
+<div class="page-head">
+  <div>
+    <h1>Database browser</h1>
+    <p class="page-sub">{{if $d.Src.ID}}<strong>{{$d.Src.Label}}</strong> · {{if eq $d.Src.Kind "mysql"}}MySQL{{else if eq $d.Src.Kind "postgres"}}PostgreSQL{{else}}SQLite{{end}}{{with $d.Src.SiteDomain}} · used by <a href="/sites/{{with $d.Src.SiteID}}{{.}}{{end}}">{{.}}</a>{{end}}{{else}}Browse your databases' tables and run SQL.{{end}}</p>
+  </div>
+  {{if $d.Sources}}
+  <form method="get" action="/databases/browse" class="db-pick">
+    <label><span class="sr-only">Database</span>
+      <select name="src" data-autosubmit>
+        {{range $d.Sources}}<option value="{{.ID}}" {{if eq .ID $d.Src.ID}}selected{{end}}>{{.Label}} ({{if eq .Kind "mysql"}}MySQL{{else if eq .Kind "postgres"}}PostgreSQL{{else}}SQLite{{end}})</option>{{end}}
+      </select>
+    </label>
+    <noscript><button class="btn small">Open</button></noscript>
+  </form>
+  {{end}}
+</div>
+
+{{with $d.Error}}<div class="flash flash-err">{{template "i-alert"}}<div>{{.}}</div></div>{{end}}
+
+{{if $d.Src.ID}}
+<div class="db-layout">
+  <aside class="card db-tables" aria-label="Tables">
+    <div class="db-tables-head"><strong>Tables</strong><span class="subtle small">{{len $d.Tables}}</span></div>
+    {{if gt (len $d.Tables) 8}}<label class="search db-table-filter"><span class="sr-only">Filter tables</span>{{template "i-search"}}<input type="search" placeholder="Filter tables…" data-filter=".db-tables li" autocomplete="off"></label>{{end}}
+    <ul>
+      {{range $d.Tables}}
+      <li data-search="{{.Name}}"><a class="{{if eq .Name $d.Table}}active{{end}}" href="{{$d.Link "table" .Name "view" $d.View}}" title="{{.Name}}{{if eq .Type "VIEW"}} (view){{end}}">
+        <span class="truncate">{{.Name}}</span>{{if eq .Type "VIEW"}}<span class="badge">view</span>{{end}}
+        <span class="subtle small db-count">{{with .Rows}}~{{.}}{{end}}</span>
+      </a></li>
+      {{else}}<li class="list-empty">No tables yet. Run your migrations, or create one with SQL.</li>
+      {{end}}
+    </ul>
+  </aside>
+
+  <section class="db-main">
+    <nav class="db-tabs" aria-label="View">
+      {{if $d.Table}}
+      <a class="{{if eq $d.View "rows"}}active{{end}}" href="{{$d.Link "view" "rows"}}">Rows</a>
+      <a class="{{if eq $d.View "structure"}}active{{end}}" href="{{$d.Link "view" "structure"}}">Structure</a>
+      {{end}}
+      <a class="{{if eq $d.View "sql"}}active{{end}}" href="{{$d.Link "view" "sql"}}">SQL</a>
+      <span class="spacer"></span>
+      {{if and $d.Table (ne $d.View "sql")}}<a class="btn small" href="/databases/browse/export?src={{$d.Src.ID}}&amp;table={{$d.Table}}">{{template "i-download"}} Download CSV</a>{{end}}
+    </nav>
+
+    {{if eq $d.View "rows"}}{{if $d.Table}}
+    <form method="get" action="/databases/browse" class="db-filter">
+      <input type="hidden" name="src" value="{{$d.Src.ID}}"><input type="hidden" name="table" value="{{$d.Table}}"><input type="hidden" name="view" value="rows">
+      {{with $d.Sort}}<input type="hidden" name="sort" value="{{.}}"><input type="hidden" name="dir" value="{{$d.Dir}}">{{end}}
+      <select name="col" aria-label="Column to filter">{{range $d.Columns}}<option value="{{.}}" {{if eq . $d.Col}}selected{{end}}>{{.}}</option>{{end}}</select>
+      <input type="search" name="q" value="{{$d.Q}}" placeholder="contains…" autocomplete="off" aria-label="Filter text">
+      <button class="btn small">Filter</button>
+      {{if $d.Q}}<a class="link small" href="{{$d.Link "view" "rows" "sort" $d.Sort "dir" $d.Dir}}">Clear</a>{{end}}
+      <span class="spacer"></span>
+      <span class="subtle small">{{if $d.TotalAbout}}about {{end}}{{$d.Total}} row{{if ne $d.Total 1}}s{{end}}{{if $d.Q}} matching{{end}}</span>
+    </form>
+    <div class="card table-wrap db-grid-wrap">
+      <table class="table db-grid">
+        <thead><tr>{{range $d.Columns}}<th><a href="{{$d.SortLink .}}">{{.}}{{if eq . $d.Sort}} <span aria-label="sorted {{$d.Dir}}ending">{{if eq $d.Dir "desc"}}↓{{else}}↑{{end}}</span>{{end}}</a></th>{{end}}</tr></thead>
+        <tbody>
+        {{range $d.Rows}}<tr>{{range .}}<td>{{if .}}<span class="db-cell" title="{{.}}">{{.}}</span>{{else}}<span class="db-null">NULL</span>{{end}}</td>{{end}}</tr>
+        {{else}}<tr><td colspan="99" class="list-empty">{{if $d.Q}}No rows contain "{{$d.Q}}".{{else}}This table is empty.{{end}}</td></tr>{{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if gt $d.Pages 1}}
+    <nav class="db-pager" aria-label="Pages">
+      {{if gt $d.Page 1}}<a class="btn small" href="{{$d.PageLink (sub $d.Page 1)}}">← Previous</a>{{end}}
+      <span class="subtle small">Page {{$d.Page}} of {{if $d.TotalAbout}}about {{end}}{{$d.Pages}}</span>
+      {{if lt $d.Page $d.Pages}}<a class="btn small" href="{{$d.PageLink (add $d.Page 1)}}">Next →</a>{{end}}
+    </nav>
+    {{end}}
+    {{end}}{{end}}
+
+    {{if eq $d.View "structure"}}
+    <div class="card table-wrap">
+      <div class="card-body"><h3>Columns</h3></div>
+      {{with $d.Structure}}<table class="table"><thead><tr>{{range .Columns}}<th>{{.}}</th>{{end}}</tr></thead>
+        <tbody>{{range .Rows}}<tr>{{range .}}<td>{{if .}}<span class="mono">{{.}}</span>{{else}}<span class="db-null">NULL</span>{{end}}</td>{{end}}</tr>{{end}}</tbody></table>{{end}}
+    </div>
+    <div class="card table-wrap section">
+      <div class="card-body"><h3>Indexes</h3></div>
+      {{with $d.Indexes}}{{if .Rows}}<table class="table"><thead><tr>{{range .Columns}}<th>{{.}}</th>{{end}}</tr></thead>
+        <tbody>{{range .Rows}}<tr>{{range .}}<td><span class="mono">{{if .}}{{.}}{{end}}</span></td>{{end}}</tr>{{end}}</tbody></table>{{else}}<div class="list-empty">No indexes.</div>{{end}}{{end}}
+    </div>
+    {{end}}
+
+    {{if eq $d.View "sql"}}
+    <form method="post" action="/databases/browse" class="card">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <input type="hidden" name="src" value="{{$d.Src.ID}}"><input type="hidden" name="table" value="{{$d.Table}}">
+      <div class="card-body stack">
+        <textarea name="sql" class="code" rows="7" spellcheck="false" aria-label="SQL" data-submit-shortcut>{{$d.SQL}}</textarea>
+        <div class="row between">
+          <label class="check-inline"><input type="checkbox" name="write" value="1" {{if $d.Write}}checked{{end}} data-toggle="#sql-confirm"><span>Allow changes <span class="subtle">(INSERT, UPDATE, DELETE, ALTER…)</span></span></label>
+          <label class="check-inline" id="sql-confirm" {{if not $d.Write}}hidden{{end}}><input type="checkbox" name="confirm" value="1"><span class="text-warn">I'm sure; there's no undo (backups are on the Backups page)</span></label>
+        </div>
+      </div>
+      <div class="card-footer">
+        <span>{{if eq $d.Src.Kind "sqlite"}}One statement at a time.{{else}}Read-only unless you allow changes; up to {{maxRows}} rows and 30 seconds.{{end}} <kbd>Ctrl</kbd> + <kbd>↵</kbd> runs it.</span>
+        <div class="actions"><button class="btn primary">Run</button></div>
+      </div>
+    </form>
+    {{with $d.Result}}
+    <div class="section">
+      {{if .Error}}<div class="flash flash-err">{{template "i-alert"}}<div class="mono pre-wrap">{{.Error}}</div></div>{{end}}
+      {{range .Sets}}
+      <div class="card table-wrap db-grid-wrap">
+        <table class="table db-grid">
+          <thead><tr>{{range .Columns}}<th>{{.}}</th>{{end}}</tr></thead>
+          <tbody>{{range .Rows}}<tr>{{range .}}<td>{{if .}}<span class="db-cell" title="{{.}}">{{.}}</span>{{else}}<span class="db-null">NULL</span>{{end}}</td>{{end}}</tr>
+          {{else}}<tr><td colspan="99" class="list-empty">No rows.</td></tr>{{end}}</tbody>
+        </table>
+      </div>
+      <p class="subtle small">{{len .Rows}} row{{if ne (len .Rows) 1}}s{{end}}{{if .Truncated}}, more not shown{{end}}</p>
+      {{else}}{{if not .Error}}<div class="flash flash-ok">{{template "i-check"}}<div>Done{{if $d.Write}}; changes were saved{{else}}; nothing to show (read-only: nothing was changed){{end}}.</div></div>{{end}}{{end}}
+      <p class="subtle small">Took {{ms .Took}}{{if .Truncated}} · the output was cut off{{end}}</p>
+    </div>
+    {{end}}
+    {{end}}
+  </section>
+</div>
+{{end}}
+{{end}}

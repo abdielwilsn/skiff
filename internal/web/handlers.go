@@ -42,6 +42,9 @@ type dashboardData struct {
 	Alerts       []healthAlert
 	LastBackup   *store.Backup
 	BackupsOff   bool
+
+	Checklist     []checkItem
+	ChecklistDone int
 }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess store.Session) {
@@ -66,6 +69,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess store.Se
 		d.LastBackup = &list[0]
 	}
 	d.BackupsOff = !s.backupSettings().Enabled
+	d.Checklist, d.ChecklistDone = s.checklist(all)
 	s.render(w, r, "dashboard", http.StatusOK, pageFor(sess, "Sites", "sites", d))
 }
 
@@ -473,6 +477,13 @@ type siteData struct {
 
 	MaxCrons   int
 	CronStates map[string]laravel.CronState
+
+	// The Overview's live picture.
+	Live      *laravel.Release
+	Recent    *laravel.Timings
+	SparkLine string
+	SparkArea string
+	SparkPts  []sparkPoint
 }
 
 func (s *Server) sitePage(w http.ResponseWriter, r *http.Request, sess store.Session) {
@@ -505,6 +516,15 @@ func (s *Server) sitePage(w http.ResponseWriter, r *http.Request, sess store.Ses
 			d.DaemonsRunning, _ = s.deployer.DaemonStatus(ctx, site)
 		}
 		cancel()
+	}
+	if site.DeployedAt != nil && !s.cfg.DryRun {
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		d.Live = s.liveRelease(ctx, site)
+		d.Recent = s.recentTimings(ctx, site)
+		cancel()
+		if d.Recent != nil && d.Recent.Requests > 0 {
+			d.SparkLine, d.SparkArea, d.SparkPts = spark(d.Recent.Hours)
+		}
 	}
 	s.render(w, r, "site", http.StatusOK, sitePageFor(sess, site, "overview", "", d))
 }
@@ -990,7 +1010,45 @@ func (s *Server) jobLog(w http.ResponseWriter, r *http.Request, _ store.Session)
 		"more":     next < size,
 		"duration": j.Duration(),
 		"link":     link,
+		"steps":    s.jobSteps(j),
 	})
+}
+
+type stepJSON struct {
+	Title string `json:"t"`
+	Ms    int64  `json:"ms"` // how long it took (so far)
+	State string `json:"s"`  // "done", "running", "failed"
+}
+
+// jobSteps is the job's timeline: each step and how long it took.
+func (s *Server) jobSteps(j store.Job) []stepJSON {
+	steps := s.runner.Steps(j.ID)
+	end := time.Now()
+	if j.FinishedAt != nil {
+		end = *j.FinishedAt
+		// FinishedAt has whole seconds; never end before the last step began.
+		if len(steps) > 0 && end.Before(steps[len(steps)-1].At) {
+			end = steps[len(steps)-1].At
+		}
+	}
+	out := make([]stepJSON, 0, len(steps))
+	for i, st := range steps {
+		next := end
+		if i+1 < len(steps) {
+			next = steps[i+1].At
+		}
+		state := "done"
+		if i == len(steps)-1 {
+			switch j.Status {
+			case store.JobFailed:
+				state = "failed"
+			case store.JobRunning, store.JobQueued:
+				state = "running"
+			}
+		}
+		out = append(out, stepJSON{Title: st.Title, Ms: next.Sub(st.At).Milliseconds(), State: state})
+	}
+	return out
 }
 
 // ---- settings & GitHub -----------------------------------------------------

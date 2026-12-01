@@ -135,13 +135,23 @@ func (r *Runner) run(it item) {
 		return
 	}
 	defer f.Close()
+	sf, err := os.OpenFile(r.stepsPath(it.id), os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_APPEND, 0o600)
+	if err != nil {
+		sf = nil
+	} else {
+		defer sf.Close()
+	}
+	var out io.Writer = f
+	if sf != nil {
+		out = &stepWriter{log: f, steps: sf, now: time.Now}
+	}
 
 	if err := r.store.SetJobStatus(it.id, store.JobRunning); err != nil {
 		slog.Error("save job status", "job", it.id, "err", err)
 	}
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(r.ctx, Timeout)
-	err = safeRun(ctx, it.fn, f)
+	err = safeRun(ctx, it.fn, out)
 	cancel()
 
 	took := time.Since(start).Round(time.Second)

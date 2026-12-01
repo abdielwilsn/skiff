@@ -12,6 +12,19 @@
 
 {{range $d.Alerts}}<div class="flash flash-{{.Tone}}" role="status">{{template "i-alert"}}<div><strong>{{if eq .Tone "err"}}Critical:{{else}}Warning:{{end}}</strong> {{.Msg}} <a href="/server">Server details</a></div></div>{{end}}
 
+{{with $d.Checklist}}
+<section class="card checklist-card">
+  <div class="card-body">
+    <div class="card-title-row"><h2>Get this server ready</h2><span class="subtle small">{{$d.ChecklistDone}} of {{len .}} done</span></div>
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{len .}}" aria-valuenow="{{$d.ChecklistDone}}"><span data-pct="{{pct $d.ChecklistDone (len .)}}"></span></div>
+    <ol class="setup-list">
+      {{range .}}<li class="{{if .Done}}is-done{{end}}"><a href="{{.URL}}"><span class="setup-mark">{{if .Done}}{{template "i-check"}}{{end}}</span><span class="setup-text"><strong>{{.Title}}</strong><span>{{.Hint}}</span></span>{{if not .Done}}{{template "i-arrow"}}{{end}}</a></li>{{end}}
+    </ol>
+  </div>
+  <form method="post" action="/checklist/hide" class="card-footer"><input type="hidden" name="csrf" value="{{$.CSRF}}"><span>Each step ticks itself off when it's done.</span><button class="btn small ghost">Hide</button></form>
+</section>
+{{end}}
+
 {{with $d.Health}}
 <a class="server-strip card" href="/server">
   <span class="strip-item"><span class="stat-label">CPU</span><strong>{{printf "%.0f" .CPUPercent}}%</strong></span>
@@ -55,7 +68,7 @@
   {{range $d.Sites}}{{$envs := index $d.Envs .ID}}
   <a class="card site-card" href="/sites/{{.ID}}" data-search="{{.Domain}} {{.Repo}} {{.KindLabel}}{{range .Aliases}} {{.Domain}}{{end}}{{range $envs}} {{.Domain}} {{.Environment}}{{end}}">
     <div class="site-card-head">
-      <span class="monogram">{{initial .Domain}}</span>
+      <span class="monogram" {{if .DeployedAt}}data-site-icon="/sites/{{.ID}}/icon"{{end}}>{{initial .Domain}}</span>
       <div class="site-card-title">
         <strong>{{.Domain}}</strong>
         <span>{{.Scheme}}://{{.Domain}}{{with .Aliases}} <span class="subtle">+{{len .}} more</span>{{end}}</span>

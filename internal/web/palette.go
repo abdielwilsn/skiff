@@ -128,6 +128,7 @@ func (s *Server) paletteItems(p page) []paletteItem {
 		{"Performance", "PHP workers, MySQL memory, OPcache", "/server#performance", "i-gauge", "performance tuning php workers fpm opcache mysql memory buffer pool"},
 		{"Databases", "MySQL, PostgreSQL, Redis", "/databases", "i-db", "database databases mysql postgres postgresql redis create db user password"},
 		{"Search engines", "Meilisearch, Typesense", "/databases#search", "i-search-lg", "search meilisearch typesense scout full text"},
+		{"Database browser", "Tables, rows and SQL", "/databases/browse", "i-db", "browse database browser tables rows sql query adminer phpmyadmin select table data"},
 		{"Backups", "Nightly dumps, restore, off-site", "/backups", "i-archive", "backup backups restore s3 r2 b2 spaces download"},
 		{"Import a database", "From a dump file", "/backups/import", "i-upload", "import dump sql phpmyadmin upload migrate"},
 		{"Firewall", "Ports open to the internet", "/security#firewall", "i-shield", "firewall ufw ports open block close"},
@@ -142,6 +143,16 @@ func (s *Server) paletteItems(p page) []paletteItem {
 		add(paletteItem{Title: pg.title, Sub: pg.sub, URL: pg.url, Words: pg.words, Group: "Pages", Icon: pg.icon})
 	}
 
+	for _, t := range []struct{ title, value, icon, words string }{
+		{"Dark theme", "dark", "i-moon", "dark mode theme night appearance colours"},
+		{"Light theme", "light", "i-sun", "light mode theme day appearance colours"},
+		{"Match the system theme", "", "i-monitor", "system auto theme appearance dark light mode"},
+	} {
+		if t.value != p.Theme {
+			add(paletteItem{Title: t.title, Sub: "Appearance", URL: "#theme=" + t.value, Words: t.words, Group: "Actions", Icon: t.icon})
+		}
+	}
+
 	if jobs, err := s.st.RecentJobs(8); err == nil {
 		for _, j := range jobs {
 			add(paletteItem{Title: j.Title, Sub: statusOf(j.Status).label + " · " + ago(j.CreatedAt), URL: "/jobs/" + strconv.FormatInt(j.ID, 10), Words: "job log " + j.Kind, Group: "Recent jobs", Icon: "i-list"})
@@ -153,7 +164,7 @@ func (s *Server) paletteItems(p page) []paletteItem {
 			if d.SiteDomain != "" {
 				sub += " · " + d.SiteDomain
 			}
-			add(paletteItem{Title: d.Name, Sub: sub, URL: "/databases", Words: "database " + d.Username, Group: "Databases", Icon: "i-db"})
+			add(paletteItem{Title: d.Name, Sub: sub + " · browse", URL: "/databases/browse?src=" + d.Engine + ":" + d.Name, Words: "database browse tables rows sql " + d.Username, Group: "Databases", Icon: "i-db"})
 		}
 	}
 	for _, d := range paletteDocs {

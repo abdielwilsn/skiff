@@ -4,10 +4,11 @@
 {{$csrf := .CSRF}}
 <div class="page-head">
   <div class="page-title">
-    <span class="monogram lg">{{initial $s.Domain}}</span>
+    <span class="monogram lg" data-site-icon="/sites/{{$s.ID}}/icon">{{initial $s.Domain}}</span>
     <div>
       <h1>{{$s.Domain}}</h1>
-      <p class="page-sub row">{{template "status" $s.Status}}<span class="subtle">·</span><span>{{if $s.DeployedAt}}Deployed {{ago $s.DeployedAt}}{{else}}Not deployed yet{{end}}</span></p>
+      <p class="page-sub row hero-line">{{template "status" $s.Status}}<span class="subtle">·</span><span>{{if $s.DeployedAt}}Deployed {{ago $s.DeployedAt}}{{else}}Not deployed yet{{end}}</span>
+        {{with $d.Live}}{{if .Revision}}<span class="subtle">·</span><span class="commit" title="{{.Revision}}"><code>{{revHash .Revision}}</code> <span class="truncate">{{revSubject .Revision}}</span></span>{{end}}{{end}}</p>
     </div>
   </div>
   <div class="actions">
@@ -25,6 +26,23 @@
     </form>
   </div>
 </div>
+
+{{if $s.DeployedAt}}
+<section class="pulse-strip" aria-label="The last 24 hours">
+  {{with $d.Recent}}{{if gt .Requests 0}}
+  <a class="pulse-tile pulse-wide" href="/sites/{{$s.ID}}/speed">
+    <span class="stat-label">Response time · last 24 h</span>
+    <span class="pulse-row"><strong>{{ms .P50}}</strong><span class="subtle small">typical · slowest 5% over {{ms .P95}}</span></span>
+    <svg class="spark" viewBox="0 0 240 48" preserveAspectRatio="none" role="img" aria-label="Average response time per hour, last 24 hours">
+      <path class="spark-area" d="{{$d.SparkArea}}"/><path class="spark-line" d="{{$d.SparkLine}}"/>
+      {{range $d.SparkPts}}<rect class="spark-hit" x="{{printf "%.1f" .X}}" y="0" width="10" height="48" transform="translate(-5 0)"><title>{{.Label}}</title></rect>{{end}}
+    </svg>
+  </a>
+  <a class="pulse-tile" href="/sites/{{$s.ID}}/speed"><span class="stat-label">Requests · 24 h</span><strong>{{.Requests}}</strong><span class="subtle small">pages served</span></a>
+  <a class="pulse-tile" href="/sites/{{$s.ID}}/logs"><span class="stat-label">Server errors · 24 h</span><strong class="{{if index .Status "5xx"}}err-text{{end}}">{{index .Status "5xx"}}</strong><span class="subtle small">{{if index .Status "5xx"}}see Logs{{else}}none, good{{end}}</span></a>
+  {{else}}{{template "pulse-empty" $s}}{{end}}{{else}}{{template "pulse-empty" $s}}{{end}}
+</section>
+{{end}}
 
 {{if $d.Cloudflare}}
 <div class="flash flash-warn">{{template "i-alert"}}<div><strong>{{$s.Domain}} is behind Cloudflare and has no certificate yet</strong>, so visitors on <code>https://</code> get Cloudflare's error 525. <a href="/sites/{{$s.ID}}/domains#https">Enable HTTPS</a> to fix it.</div></div>
@@ -95,7 +113,7 @@
         {{end}}
         {{if not $s.IsStatic}}
         <dt>Database</dt>
-        <dd>{{with $d.Database}}<span class="row">{{template "i-db"}}<a class="link" href="/databases">{{.EngineLabel}} · {{.Name}}</a>{{if ne .Status "ready"}}{{template "status" .Status}}{{end}}</span>{{else}}<span class="muted">{{if $s.IsLaravel}}SQLite or set in .env{{else}}None, or set in .env{{end}}</span>{{end}}</dd>
+        <dd>{{with $d.Database}}<span class="row">{{template "i-db"}}<a class="link" href="/databases">{{.EngineLabel}} · {{.Name}}</a>{{if ne .Status "ready"}}{{template "status" .Status}}{{else}}<a class="btn small" href="/databases/browse?src={{.Engine}}:{{.Name}}">Browse</a>{{end}}</span>{{else}}<span class="muted">{{if $s.IsLaravel}}SQLite or set in .env{{else}}None, or set in .env{{end}}</span>{{if and $s.IsLaravel $s.DeployedAt}} <a class="btn small" href="/databases/browse?src=sqlite:{{$s.Domain}}:database/database.sqlite">Browse SQLite</a>{{end}}{{end}}</dd>
         <dt>Redis</dt>
         <dd>
           {{if $s.Redis}}<span class="row">{{template "i-zap"}} Connected{{if $s.IsLaravel}} <span class="subtle">· prefix <code>{{$d.RedisPrefix}}</code></span>{{end}}</span>
@@ -172,3 +190,5 @@
 </section>
 
 {{end}}
+
+{{define "pulse-empty"}}<div class="pulse-tile pulse-wide pulse-quiet"><span class="stat-label">Last 24 hours</span><span class="subtle small">No traffic measured yet. Response times show here once visitors arrive{{if .DeployedAt}}; see <a href="/sites/{{.ID}}/speed">Speed</a>{{end}}.</span></div>{{end}}
