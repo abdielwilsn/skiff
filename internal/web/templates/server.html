@@ -83,6 +83,45 @@
     </div>
   </section>
 </div>
+
+{{with $d.Tuning}}
+<section class="section" id="performance">
+  <form method="post" action="/server/tuning" class="card">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="card-body stack">
+      <div>
+        <h2>Performance</h2>
+        <p class="muted">How this server's {{bytes .MemBytes}} of memory is shared out. Suggested values give PHP about 40% and MySQL about 25%, leaving the rest to Redis, apps, queue workers and the system.</p>
+      </div>
+      {{with .Err}}<p class="err-text">{{.}}</p>{{end}}
+      <div class="form-grid">
+        <label>PHP processes per PHP version
+          <input type="number" name="php_workers" min="{{.MinPHP}}" max="{{.MaxPHP}}" value="{{.PHP}}" required>
+          <span class="field-hint">How many PHP requests run at once, shared by the sites on each PHP version. Started when needed, so unused ones cost nothing. {{if .Current.PHPWorkers}}Now {{.Current.PHPWorkers}}{{if lt .Current.PHPWorkers .RecPHP}}, below the suggested {{.RecPHP}}{{end}}.{{else}}Suggested: {{.RecPHP}}.{{end}}</span>
+        </label>
+        {{if .MySQLInstalled}}
+        <label>MySQL memory (MB)
+          <input type="number" name="mysql_mb" min="128" step="128" value="{{.MySQL}}">
+          <span class="field-hint">Keeps data and indexes in memory, so queries skip the disk. Changed without restarting MySQL. Now {{.Current.MySQLMB}} MB{{if lt .Current.MySQLMB .RecMySQL}}, below the suggested {{.RecMySQL}}{{end}}.</span>
+        </label>
+        {{end}}
+      </div>
+      <label class="check">
+        <input type="checkbox" name="opcache" value="1" {{if .Current.OPcacheFrozen}}checked{{end}}>
+        <span>Don't check PHP files for changes (OPcache)
+          <span class="field-hint">Saves PHP checking every cached file on each request. Code then changes only when PHP-FPM reloads, which Skiff does on every deploy, rollback, <code>.env</code> save and command. Leave it off if you edit PHP files on the server by hand.</span>
+        </span>
+      </label>
+    </div>
+    <div class="card-footer">
+      <span>PHP reloads without dropping requests. Gzip and browser caching for Laravel's <code>/build/</code> files are on for every site.</span>
+      <div class="actions">
+        <button class="btn primary">Save</button>
+      </div>
+    </div>
+  </form>
+</section>
+{{end}}
 {{end}}
 {{end}}
 

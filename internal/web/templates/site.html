@@ -173,6 +173,40 @@
     </div>
   </form>
 </section>
+
+<section class="section" id="octane">
+  <form method="post" action="/sites/{{$s.ID}}/octane" class="card">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="on" value="{{if $s.Octane}}0{{else}}1{{end}}">
+    <div class="card-body stack">
+      <div class="card-title-row">
+        <h2>Octane</h2>
+        {{if $s.Octane}}{{if eq $d.Process.Octane "active"}}<span class="status tone-ok"><i></i>Running</span>{{else if $d.Process.Octane}}<span class="status tone-err"><i></i>{{$d.Process.Octane}} · PHP-FPM is serving</span>{{end}}{{else}}<span class="badge">Off</span>{{end}}
+      </div>
+      {{if $s.Octane}}
+      <p class="muted"><a href="https://laravel.com/docs/octane" target="_blank" rel="noopener noreferrer">Laravel Octane</a> (FrankenPHP) answers this site's PHP requests on port {{$s.OctanePort}}, keeping the app booted between requests. It restarts on every deploy, rollback, <code>.env</code> save and command. Whenever it's restarting or down, PHP-FPM answers instead, so the site stays up. Nginx still serves static files.</p>
+      {{else}}
+      <p class="muted"><a href="https://laravel.com/docs/octane" target="_blank" rel="noopener noreferrer">Laravel Octane</a> boots your app once and keeps it in memory, so requests skip Laravel's startup: often 2–5× faster, most noticeably for APIs. It changes how your app runs, so it's off unless you turn it on. Check first:</p>
+      <ul class="checklist">
+        <li>{{template "i-check"}}<span>Octane is installed in the app: <code>composer require laravel/octane</code>, then <code>php artisan octane:install --server=frankenphp</code>, committed and deployed.</span></li>
+        <li>{{template "i-alert"}}<span>Nothing keeps request data between requests: static properties, singletons holding the current user, arrays that keep growing. Test on staging first.</span></li>
+        <li>{{template "i-alert"}}<span>The app trusts Skiff's Nginx as a proxy (<code>trustProxies(at: '127.0.0.1')</code> in <code>bootstrap/app.php</code>), so it sees HTTPS and visitors' IP addresses.</span></li>
+        <li>{{template "i-check"}}<span>FrankenPHP runs its own build of PHP (the latest version, with the common extensions), not PHP {{$s.PHPVersion}}. Queue workers, the scheduler and commands keep using PHP {{$s.PHPVersion}}.</span></li>
+      </ul>
+      <label class="check">
+        <input type="checkbox" name="confirm" value="1" required>
+        <span>My app is ready for Octane</span>
+      </label>
+      {{end}}
+    </div>
+    <div class="card-footer">
+      <span>{{if $s.Octane}}Turning it off sends requests back to PHP-FPM straight away.{{else if not $s.DeployedAt}}Deploy the site first.{{else}}PHP-FPM stays set up as the fallback.{{end}}</span>
+      <div class="actions">
+        <button class="btn {{if not $s.Octane}}primary{{end}}" {{if or $d.Busy (not $s.DeployedAt)}}disabled{{end}}>{{if $s.Octane}}Turn off Octane{{else}}Turn on Octane{{end}}</button>
+      </div>
+    </div>
+  </form>
+</section>
 {{else}}
 <section class="section" id="app">
   <form method="post" action="/sites/{{$s.ID}}/app" class="card">

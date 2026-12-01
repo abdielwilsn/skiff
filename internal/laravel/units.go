@@ -232,6 +232,7 @@ type ProcessStatus struct {
 	WorkersRunning   int
 	SchedulerEnabled bool
 	Reverb           string // systemd state of the Reverb server
+	Octane           string // systemd state of the Octane server
 }
 
 // Status reads the state of the site's units.
@@ -240,7 +241,8 @@ func (d *Deployer) Status(ctx context.Context, site store.Site) (ProcessStatus, 
 	script := fmt.Sprintf(`echo "app=$(systemctl is-active %[1]s-app.service 2>/dev/null || true)"
 echo "workers=$(systemctl list-units --plain --no-legend --state=active '%[1]s-worker@*.service' 2>/dev/null | wc -l)"
 echo "timer=$(systemctl is-active %[1]s-schedule.timer 2>/dev/null || true)"
-echo "reverb=$(systemctl is-active %[1]s-reverb.service 2>/dev/null || true)"`, p)
+echo "reverb=$(systemctl is-active %[1]s-reverb.service 2>/dev/null || true)"
+echo "octane=$(systemctl is-active %[1]s-octane.service 2>/dev/null || true)"`, p)
 	var out bytes.Buffer
 	var st ProcessStatus
 	if err := d.Exec.Run(ctx, script, executor.Options{}, &out); err != nil {
@@ -260,6 +262,8 @@ echo "reverb=$(systemctl is-active %[1]s-reverb.service 2>/dev/null || true)"`, 
 			st.SchedulerEnabled = v == "active"
 		case "reverb":
 			st.Reverb = v
+		case "octane":
+			st.Octane = v
 		}
 	}
 	return st, nil

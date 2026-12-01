@@ -231,3 +231,44 @@ func (s *Server) setReverb(w http.ResponseWriter, r *http.Request, _ store.Sessi
 	}
 	redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10))
 }
+
+// setOctane turns Laravel Octane on or off for a deployed Laravel site. It's
+// never turned on automatically: it changes how the app runs (it stays in
+// memory between requests), so it's the site owner's choice.
+func (s *Server) setOctane(w http.ResponseWriter, r *http.Request, _ store.Session) {
+	site, ok := s.siteFromPath(w, r)
+	if !ok {
+		return
+	}
+	on := r.FormValue("on") == "1"
+	switch {
+	case !site.IsLaravel():
+		setFlash(w, "err", "Octane is for Laravel sites.")
+		redirect(w, r, s.siteURL(site))
+		return
+	case site.DeployedAt == nil:
+		setFlash(w, "err", "Deploy the site once before turning on Octane.")
+		redirect(w, r, s.siteURL(site))
+		return
+	case on && r.FormValue("confirm") != "1":
+		setFlash(w, "err", "Tick the box to confirm your app is ready for Octane.")
+		redirect(w, r, s.siteURL(site)+"#octane")
+		return
+	}
+	title := "Turn off Octane for " + site.Domain
+	if on {
+		title = "Turn on Octane for " + site.Domain
+	}
+	s.enqueueSiteJob(w, r, site, "octane", title, func(ctx context.Context, log io.Writer, cur store.Site) error {
+		cur.Octane = on
+		if err := s.deployer.ServeOctane(ctx, log, cur); err != nil {
+			if on {
+				// Leave nothing half-done: PHP-FPM keeps serving.
+				cur.Octane = false
+				_ = s.deployer.ServeOctane(ctx, io.Discard, cur)
+			}
+			return err
+		}
+		return s.st.SetSiteOctane(cur.ID, on)
+	})
+}

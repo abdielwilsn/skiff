@@ -100,7 +100,13 @@ echo "Serving %[5]s; %[6]s is no longer served"`,
 	if site.IsLaravel() {
 		script += "\nservice php" + site.PHPVersion + "-fpm reload"
 	}
-	return d.run(ctx, w, script, executor.Options{Stdin: strings.NewReader(NginxConfig(site))})
+	if err := d.run(ctx, w, script, executor.Options{Stdin: strings.NewReader(NginxConfig(site))}); err != nil {
+		return err
+	}
+	if err := d.cacheAssets(ctx, w, site); err != nil {
+		fmt.Fprintf(w, "Couldn't add caching for /build/: %v\n", err)
+	}
+	return nil
 }
 
 // FinishMove completes a domain change once MoveSite has run and site
@@ -147,6 +153,11 @@ done
 	if site.Reverb {
 		if _, err := d.RefreshReverb(ctx, w, site); err != nil {
 			fmt.Fprintf(w, "Reverb didn't start at the new domain (%v); the deploy that follows tries again.\n", err)
+		}
+	}
+	if site.Octane && site.IsLaravel() {
+		if err := d.ServeOctane(ctx, w, site); err != nil {
+			fmt.Fprintf(w, "Octane didn't start at the new domain (%v); PHP-FPM serves the site, and the deploy that follows tries again.\n", err)
 		}
 	}
 

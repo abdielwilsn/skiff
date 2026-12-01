@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,8 +40,11 @@ const (
 	keyGitHubToken  = "github_token"
 	keyGitHubLogin  = "github_login"
 	keyACMEEmail    = "letsencrypt_email"
-	keyPanelDomain  = "panel_domain" // set once the panel has a working HTTPS domain
-	keyProxySecret  = "proxy_secret" // sent by the panel's Nginx proxy (see clientIP)
+	keyPanelDomain  = "panel_domain"   // set once the panel has a working HTTPS domain
+	keyProxySecret  = "proxy_secret"   // sent by the panel's Nginx proxy (see clientIP)
+	keyPHPWorkers   = "php_workers"    // PHP-FPM processes per PHP version (Server page)
+	keyMySQLMB      = "mysql_mb"       // MySQL's buffer pool in MB (Server page)
+	keyOPcache      = "opcache_frozen" // "1": OPcache doesn't check files (Server page)
 )
 
 type Config struct {
@@ -158,6 +162,24 @@ func New(cfg Config) (*Server, error) {
 	}
 	// Servers set up before the catch-all existed get it, so a site's domain
 	// opened over HTTPS before it has a certificate can't land on the panel.
+	if s.cfg.ManageNginx && !s.cfg.DryRun && laravel.NeedsGzip() {
+		if _, err := s.runner.Enqueue(nil, "nginx-gzip", "Compress text responses",
+			func(ctx context.Context, log io.Writer) error {
+				return s.deployer.EnsureGzip(ctx, log)
+			}, nil); err != nil {
+			slog.Error("queue nginx gzip", "err", err)
+		}
+	}
+	// PHP versions installed from now on get the pool size set on the Server
+	// page (or one worked out from the RAM).
+	if v, _ := s.st.Setting(keyPHPWorkers); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			laravel.SetPHPWorkers(n)
+		}
+	}
+	if v, _ := s.st.Setting(keyOPcache); v == "1" {
+		laravel.SetOPcacheFrozen(true)
+	}
 	if s.cfg.ManageNginx && !s.cfg.DryRun && laravel.NeedsCatchAll() {
 		if _, err := s.runner.Enqueue(nil, "nginx-catch-all", "Turn away unknown domains",
 			func(ctx context.Context, log io.Writer) error {
@@ -239,6 +261,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /sites/{id}/https/disable", s.auth(s.disableHTTPS))
 	m.HandleFunc("POST /sites/{id}/domain", s.auth(s.changeDomain))
 	m.HandleFunc("POST /sites/{id}/reverb", s.auth(s.setReverb))
+	m.HandleFunc("POST /sites/{id}/octane", s.auth(s.setOctane))
 
 	m.HandleFunc("GET /databases", s.auth(s.databasesPage))
 	m.HandleFunc("POST /databases", s.auth(s.createDatabase))
@@ -252,6 +275,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /jobs/{id}/log", s.auth(s.jobLog))
 
 	m.HandleFunc("GET /server", s.auth(s.serverPage))
+	m.HandleFunc("POST /server/tuning", s.auth(s.saveTuning))
 	m.HandleFunc("GET /backups", s.auth(s.backupsPage))
 	m.HandleFunc("POST /backups/run", s.auth(s.runBackupNow))
 	m.HandleFunc("POST /backups/settings", s.auth(s.saveBackupSettings))

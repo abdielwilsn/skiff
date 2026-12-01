@@ -478,7 +478,7 @@ func (s *Server) sitePage(w http.ResponseWriter, r *http.Request, sess store.Ses
 	if !site.HTTPS && site.DeployedAt != nil {
 		d.Cloudflare = s.behindCloudflare(r.Context(), site.Domain)
 	}
-	if site.DeployedAt != nil && !s.cfg.DryRun && (site.HasApp() || site.WorkerCount > 0 || site.Scheduler || site.Reverb) {
+	if site.DeployedAt != nil && !s.cfg.DryRun && (site.HasApp() || site.WorkerCount > 0 || site.Scheduler || site.Reverb || site.Octane) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		d.Process, _ = s.deployer.Status(ctx, site)
 		cancel()
@@ -806,14 +806,25 @@ func (s *Server) saveEnv(w http.ResponseWriter, r *http.Request, _ store.Session
 		return
 	}
 	// Long-running processes read the environment when they start.
-	if site.DeployedAt != nil && (site.HasApp() || site.WorkerCount > 0) {
+	if site.DeployedAt != nil && (site.HasApp() || site.WorkerCount > 0 || site.Scheduler || site.Reverb || site.Octane || laravelPHPFrozen(site)) {
 		setFlash(w, "ok", ".env saved. Restarting so it takes effect.")
 		s.enqueueSiteJob(w, r, site, "restart", "Restart "+site.Domain+" after .env change",
 			func(ctx context.Context, log io.Writer, cur store.Site) error {
 				if cur.HasApp() {
 					return s.deployer.StartApp(ctx, log, cur)
 				}
-				return s.deployer.ApplyLaravelProcesses(ctx, log, cur)
+				if cur.WorkerCount > 0 || cur.Scheduler {
+					if err := s.deployer.ApplyLaravelProcesses(ctx, log, cur); err != nil {
+						return err
+					}
+				}
+				if cur.Reverb {
+					if _, err := s.deployer.RefreshReverb(ctx, log, cur); err != nil {
+						return err
+					}
+				}
+				s.deployer.RefreshPHP(ctx, log, cur)
+				return nil
 			})
 		return
 	}

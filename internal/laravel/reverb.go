@@ -217,7 +217,6 @@ echo "Stopped"`, q(reverbUnit(site.Domain)), unitDir)
 // reverbNginx puts the Reverb locations into the site's Nginx config (before
 // its "location / {"), replacing an earlier copy, or removes them.
 func (d *Deployer) reverbNginx(ctx context.Context, w io.Writer, site store.Site, key, id string) error {
-	q := shell.Quote
 	block := ""
 	if site.Reverb {
 		proxy := fmt.Sprintf(`        proxy_http_version 1.1;
@@ -243,6 +242,16 @@ func (d *Deployer) reverbNginx(ctx context.Context, w io.Writer, site store.Site
 	if site.Reverb {
 		step(w, "Passing /app/%s and /apps/%s/ to Reverb in Nginx", key, id)
 	}
+	return d.setNginxBlock(ctx, w, NginxConfigPath(site.Domain), reverbBegin, reverbEnd, block, "Reverb's paths")
+}
+
+// setNginxBlock puts block (a marked block of directives, begin and end
+// lines included) into the Nginx config conf before its first
+// "location / {", replacing an earlier copy, or removes it when block is "".
+// Nginx is reloaded only if the file changed; a config Nginx rejects is put
+// back as it was. what names the block in messages.
+func (d *Deployer) setNginxBlock(ctx context.Context, w io.Writer, conf, begin, end, block, what string) error {
+	q := shell.Quote
 	script := fmt.Sprintf(`CONF=%[1]s
 export SKIFF_BLOCK="$(cat)"
 if [ ! -f "$CONF" ]; then
@@ -264,7 +273,7 @@ awk -v begin=%[2]s -v end=%[3]s '
 ' "$CONF" > "$TMP"
 rc=$?
 set -e
-if [ "$rc" = 3 ]; then echo "Couldn't find \"location / {\" in $CONF to add Reverb's paths before." >&2; exit 1; fi
+if [ "$rc" = 3 ]; then echo "Couldn't find \"location / {\" in $CONF to add %[4]s before." >&2; exit 1; fi
 [ "$rc" = 0 ] || exit 1
 if ! cmp -s "$TMP" "$CONF"; then
     cp "$CONF" "$BAK"
@@ -276,7 +285,7 @@ if ! cmp -s "$TMP" "$CONF"; then
     fi
     service nginx reload
     echo "Updated $CONF"
-fi`, q(NginxConfigPath(site.Domain)), q(reverbBegin), q(reverbEnd))
+fi`, q(conf), q(begin), q(end), what)
 	return d.run(ctx, w, script, executor.Options{Stdin: strings.NewReader(block)})
 }
 

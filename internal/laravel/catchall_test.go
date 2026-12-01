@@ -13,8 +13,8 @@ func TestProvisionInstallsCatchAll(t *testing.T) {
 	if err := d.Provision(context.Background(), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.scripts) != 2 || !strings.Contains(rec.scripts[1], CatchAllNginxPath) {
-		t.Fatalf("provisioning should finish by installing the catch-all; ran %d scripts", len(rec.scripts))
+	if len(rec.scripts) != 3 || !strings.Contains(rec.scripts[1], CatchAllNginxPath) || !strings.Contains(rec.scripts[2], gzipConfPath) {
+		t.Fatalf("provisioning should finish by installing the catch-all and gzip; ran %d scripts", len(rec.scripts))
 	}
 	s := rec.scripts[1]
 	for _, want := range []string{

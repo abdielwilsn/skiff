@@ -181,6 +181,7 @@ type serverData struct {
 	Samples int
 	DryRun  bool
 	Version string
+	Tuning  *tuningData
 }
 
 func (s *Server) serverPage(w http.ResponseWriter, r *http.Request, sess store.Session) {
@@ -196,6 +197,7 @@ func (s *Server) serverPage(w http.ResponseWriter, r *http.Request, sess store.S
 			s.recordHealth(h, time.Now())
 		}
 	}
+	d.Tuning = s.tuningData(r.Context(), d.Health)
 	d.Alerts = healthAlerts(d.Health)
 	_, hist := s.healthSnapshot()
 	d.Samples = len(hist)

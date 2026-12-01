@@ -142,6 +142,12 @@ MEM_MB=${SKIFF_MEM_MB:-$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)}
         echo "max_heap_table_size = 16M"
         echo "table_open_cache = 400"
         echo "thread_cache_size = 8"
+    else
+        # A quarter of the RAM keeps data and indexes in memory (128 MB
+        # steps, at most 8 GB). The Server page can change it later.
+        BUFFER=$(( MEM_MB / 4 / 128 * 128 ))
+        [ "$BUFFER" -le 8192 ] || BUFFER=8192
+        echo "innodb_buffer_pool_size = ${BUFFER}M"
     fi
 } > /etc/mysql/mysql.conf.d/zz-skiff.cnf
 cat /etc/mysql/mysql.conf.d/zz-skiff.cnf

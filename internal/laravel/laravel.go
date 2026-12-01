@@ -204,6 +204,9 @@ func (d *Deployer) Provision(ctx context.Context, w io.Writer) error {
 	if cerr := d.EnsureCatchAll(ctx, w); err == nil {
 		err = cerr
 	}
+	if gerr := d.EnsureGzip(ctx, w); err == nil {
+		err = gerr
+	}
 	return err
 }
 

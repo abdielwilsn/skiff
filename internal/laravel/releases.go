@@ -229,6 +229,7 @@ echo "Building release %[5]s"`, q(dir), q(site.Branch), q(github.CloneURL(site.R
 				return fmt.Errorf("the new release is live, but Reverb failed: %w", err)
 			}
 		}
+		d.RefreshOctane(ctx, w, site)
 	}
 
 	// 4. Housekeeping; failures here don't fail the deploy.
@@ -302,7 +303,13 @@ fi
 ln -sfn %[1]s %[2]s
 nginx -t
 service nginx reload%[4]s`, conf, q(nginxEnabledPath(site.Domain)), update, reload)
-	return d.run(ctx, w, script, executor.Options{Stdin: strings.NewReader(NginxConfig(site))})
+	if err := d.run(ctx, w, script, executor.Options{Stdin: strings.NewReader(NginxConfig(site))}); err != nil {
+		return err
+	}
+	if err := d.cacheAssets(ctx, w, site); err != nil {
+		fmt.Fprintf(w, "Couldn't add caching for /build/: %v\n", err)
+	}
+	return nil
 }
 
 // buildRelease prepares the release directory and runs the deploy script in it.
@@ -580,6 +587,12 @@ if [ -f bootstrap/cache/config.php ]; then php artisan config:cache; fi`, shell.
 				return err
 			}
 		}
+		if site.Reverb {
+			if _, err := d.RefreshReverb(ctx, w, site); err != nil {
+				fmt.Fprintf(w, "Reverb didn't restart: %v\n", err)
+			}
+		}
+		d.RefreshOctane(ctx, w, site)
 	}
 	if site.IsLaravel() {
 		fmt.Fprintln(w, "\nRolled back. Database migrations run since this release were not undone.")

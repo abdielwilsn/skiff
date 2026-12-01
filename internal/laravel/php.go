@@ -138,12 +138,28 @@ listen = {{SOCKET}}
 listen.owner = www-data
 listen.group = www-data
 listen.mode = 0660
-; ondemand: no idle PHP workers, which matters on tiny servers
+; ondemand: no idle PHP workers, which matters on tiny servers.
+; max_children is set on the Server page (Performance).
 pm = ondemand
-pm.max_children = 5
-pm.process_idle_timeout = 10s
+pm.max_children = __WORKERS__
+pm.process_idle_timeout = 60s
 pm.max_requests = 500
 EOF
+    # Pool size: the Server page's setting, or about 40% of the RAM at
+    # 80 MB per process (5 to 64).
+    WORKERS="{{WORKERS}}"
+    if [ "$WORKERS" = auto ]; then
+        MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+        WORKERS=$(( MEM_MB * 40 / 100 / 80 ))
+        [ "$WORKERS" -ge 5 ] || WORKERS=5
+        [ "$WORKERS" -le 64 ] || WORKERS=64
+    fi
+    sed -i "s/__WORKERS__/$WORKERS/" "$POOL"
+    echo "PHP ${PHP} runs up to $WORKERS processes"
+    # OPcache without file checks, if turned on for the server.
+    if [ "{{OPCACHE}}" = on ]; then
+        printf '; Managed by Skiff (Server page): code changes only when PHP-FPM reloads.\nopcache.validate_timestamps=0\n' > "/etc/php/${PHP}/fpm/conf.d/99-skiff-opcache.ini"
+    fi
     sed -i 's/^pm = dynamic/pm = ondemand/' "/etc/php/${PHP}/fpm/pool.d/www.conf"
     service "php${PHP}-fpm" restart
 fi
@@ -158,6 +174,8 @@ func ensurePHPScript(php string) string {
 		"{{USER}}", SiteUser,
 		"{{SOCKET}}", fpmSocket(php),
 		"{{SHIM}}", phpShimDir(php),
+		"{{WORKERS}}", phpWorkersSetting(),
+		"{{OPCACHE}}", opcacheSetting(),
 	).Replace(ensurePHPTemplate)
 }
 

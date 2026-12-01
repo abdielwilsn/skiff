@@ -247,6 +247,14 @@ service nginx reload`, q(NginxConfigPath(site.Domain)), q(nginxEnabledPath(site.
 	if err := d.run(ctx, w, ng, executor.Options{Stdin: strings.NewReader(NginxConfig(site))}); err != nil {
 		return fmt.Errorf("restore nginx config: %w", err)
 	}
+	if err := d.cacheAssets(ctx, w, site); err != nil {
+		fmt.Fprintf(w, "Couldn't add caching for /build/: %v\n", err)
+	}
+	if site.Octane && site.IsLaravel() {
+		if err := d.setNginxBlock(ctx, w, NginxConfigPath(site.Domain), octaneBegin, octaneEnd, octaneBlock(site), "Octane's routing"); err != nil {
+			fmt.Fprintf(w, "Couldn't restore Octane's routing: %v\n", err)
+		}
+	}
 
 	step(w, "Deleting the certificate")
 	if err := d.run(ctx, w, d.deleteCertScript(site.Domain), executor.Options{}); err != nil {

@@ -107,7 +107,10 @@ func (s *Server) runCommand(w http.ResponseWriter, r *http.Request, sess store.S
 			if err != nil {
 				return err
 			}
-			return s.deployer.RunCommand(ctx, log, cur, command)
+			err = s.deployer.RunCommand(ctx, log, cur, command)
+			// Cached config, routes or views may have changed.
+			s.deployer.RefreshPHP(ctx, log, cur)
+			return err
 		}, nil)
 	if err != nil {
 		s.serverError(w, err)
