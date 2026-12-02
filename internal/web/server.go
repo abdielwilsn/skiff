@@ -421,12 +421,13 @@ type page struct {
 	Version string
 	Data    any
 
-	Running  *store.Job   // a job in progress anywhere, for the top bar
-	SiteJob  *store.Job   // on site pages: the site's job in progress
-	AllSites []store.Site // for the "Go to" palette
-	SiteID   int64        // the current site's id, or 0
-	Palette  []paletteItem
-	Theme    string // "light", "dark", or "" to follow the system
+	Running     *store.Job   // a job in progress anywhere, for the top bar
+	SiteJob     *store.Job   // on site pages: the site's job in progress
+	AllSites    []store.Site // for the "Go to" palette
+	SiteID      int64        // the current site's id, or 0
+	Palette     []paletteItem
+	Theme       string // data-theme on <html>: "light", "dark", or "" to follow the system
+	ThemeChoice string // what's picked in the account menu: "dark" (the default), "light" or "system"
 }
 
 func (s *Server) loadTemplates() error {
@@ -550,8 +551,15 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, sta
 	p.DryRun = s.cfg.DryRun
 	// The theme picked in the account menu (app.js sets the cookie), so the
 	// page arrives in it without a flash.
-	if c, err := r.Cookie("skiff_theme"); err == nil && (c.Value == "light" || c.Value == "dark") {
-		p.Theme = c.Value
+	// Dark unless Light or System was picked.
+	p.Theme, p.ThemeChoice = "dark", "dark"
+	if c, err := r.Cookie("skiff_theme"); err == nil {
+		switch c.Value {
+		case "light":
+			p.Theme, p.ThemeChoice = "light", "light"
+		case "system":
+			p.Theme, p.ThemeChoice = "", "system"
+		}
 	}
 	p.Host = r.Host
 	if h, _, err := net.SplitHostPort(r.Host); err == nil {

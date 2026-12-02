@@ -87,9 +87,9 @@
         <div class="menu-panel">
           <div class="menu-head"><strong>{{.User}}</strong><span class="subtle small">Administrator</span></div>
           <div class="theme-switch" role="radiogroup" aria-label="Theme">
-            <button type="button" role="radio" data-theme-set="" aria-checked="{{if not .Theme}}true{{else}}false{{end}}" title="Match your system">{{template "i-monitor"}}<span>System</span></button>
-            <button type="button" role="radio" data-theme-set="light" aria-checked="{{if eq .Theme "light"}}true{{else}}false{{end}}" title="Light">{{template "i-sun"}}<span>Light</span></button>
-            <button type="button" role="radio" data-theme-set="dark" aria-checked="{{if eq .Theme "dark"}}true{{else}}false{{end}}" title="Dark">{{template "i-moon"}}<span>Dark</span></button>
+            <button type="button" role="radio" data-theme-set="system" aria-checked="{{if eq .ThemeChoice "system"}}true{{else}}false{{end}}" title="Match your system">{{template "i-monitor"}}<span>System</span></button>
+            <button type="button" role="radio" data-theme-set="light" aria-checked="{{if eq .ThemeChoice "light"}}true{{else}}false{{end}}" title="Light">{{template "i-sun"}}<span>Light</span></button>
+            <button type="button" role="radio" data-theme-set="dark" aria-checked="{{if eq .ThemeChoice "dark"}}true{{else}}false{{end}}" title="Dark">{{template "i-moon"}}<span>Dark</span></button>
           </div>
           <a class="menu-item" href="/settings">{{template "i-settings"}} Settings</a>
           <a class="menu-item" href="https://github.com/abdielwilsn/skiff" target="_blank" rel="noopener noreferrer">{{template "i-github"}} Source code</a>

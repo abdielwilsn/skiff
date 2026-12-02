@@ -146,9 +146,9 @@ func (s *Server) paletteItems(p page) []paletteItem {
 	for _, t := range []struct{ title, value, icon, words string }{
 		{"Dark theme", "dark", "i-moon", "dark mode theme night appearance colours"},
 		{"Light theme", "light", "i-sun", "light mode theme day appearance colours"},
-		{"Match the system theme", "", "i-monitor", "system auto theme appearance dark light mode"},
+		{"Match the system theme", "system", "i-monitor", "system auto theme appearance dark light mode"},
 	} {
-		if t.value != p.Theme {
+		if t.value != p.ThemeChoice {
 			add(paletteItem{Title: t.title, Sub: "Appearance", URL: "#theme=" + t.value, Words: t.words, Group: "Actions", Icon: t.icon})
 		}
 	}

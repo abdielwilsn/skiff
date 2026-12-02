@@ -613,15 +613,13 @@ document.querySelectorAll("textarea[data-submit-shortcut]").forEach((t) => t.add
 
 // Theme: System, Light or Dark (account menu, or "dark theme" in Ctrl+K).
 // Kept in a cookie so the server renders pages in it, without a flash.
+// Dark is the default; "system" follows the computer's setting.
 function setTheme(t) {
-  if (t === "light" || t === "dark") {
-    document.documentElement.dataset.theme = t;
-    document.cookie = "skiff_theme=" + t + "; path=/; max-age=31536000; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
-  } else {
-    delete document.documentElement.dataset.theme;
-    document.cookie = "skiff_theme=; path=/; max-age=0; SameSite=Lax";
-  }
-  document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.themeSet === (t || ""))));
+  if (t !== "light" && t !== "system") t = "dark";
+  if (t === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  document.cookie = "skiff_theme=" + t + "; path=/; max-age=31536000; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.themeSet === t)));
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-theme-set]");
