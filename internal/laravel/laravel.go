@@ -314,6 +314,45 @@ server {
 }
 `
 
+const rustNginxTemplate = `# Managed by Skiff. Created on the first deploy; your edits are kept afterwards.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{DOMAIN}};
+
+    client_max_body_size 64m;
+
+    # Vite's fingerprinted build (public/build), served by Nginx; anything
+    # not there goes to the app.
+    location ^~ /build/ {
+        alias {{SITE}}/current/public/build/;
+        try_files $uri @app;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        access_log off;
+    }
+
+    location / {
+        try_files /nonexistent @app;
+    }
+
+    location @app {
+        proxy_pass http://127.0.0.1:{{PORT}};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # WebSockets (Laravel Rust's broadcasting) and server-sent events
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $http_connection;
+        proxy_read_timeout 120s;
+        proxy_buffer_size 64k;
+        proxy_buffers 16 32k;
+    }
+}
+`
+
 const staticNginxTemplate = `# Managed by Skiff. Created on the first deploy; your edits are kept afterwards.
 server {
     listen 80;
@@ -355,12 +394,14 @@ func staticRoot(site store.Site) string {
 
 func NginxConfig(site store.Site) string {
 	switch {
-	case site.IsNode():
+	case site.IsNode(), site.IsGo():
 		return strings.NewReplacer("{{DOMAIN}}", site.Domain, "{{PORT}}", fmt.Sprint(site.Port)).Replace(nodeNginxTemplate)
 	case site.IsStatic():
 		return strings.NewReplacer("{{DOMAIN}}", site.Domain, "{{ROOT}}", staticRoot(site)).Replace(staticNginxTemplate)
 	case site.IsPython():
 		return strings.NewReplacer("{{DOMAIN}}", site.Domain, "{{PORT}}", fmt.Sprint(site.Port), "{{SITE}}", SitePath(site.Domain)).Replace(pythonNginxTemplate)
+	case site.IsRust():
+		return strings.NewReplacer("{{DOMAIN}}", site.Domain, "{{PORT}}", fmt.Sprint(site.Port), "{{SITE}}", SitePath(site.Domain)).Replace(rustNginxTemplate)
 	}
 	return strings.NewReplacer(
 		"{{DOMAIN}}", site.Domain,

@@ -218,6 +218,11 @@ echo "Building release %[5]s"`, q(dir), q(site.Branch), q(github.CloneURL(site.R
 			}
 			return fmt.Errorf("start app: %w", err)
 		}
+		if site.IsRust() {
+			if err := d.RefreshRustQueue(ctx, w, site); err != nil {
+				return fmt.Errorf("the new release is live, but queue workers/scheduler failed: %w", err)
+			}
+		}
 	case site.IsLaravel():
 		if site.WorkerCount > 0 || site.Scheduler {
 			if err := d.ApplyLaravelProcesses(ctx, w, site); err != nil {
@@ -371,13 +376,15 @@ if [ "$KIND" = laravel ] && [ ! -e "$SITE/current" ] && [ -f "$SITE/artisan" ]; 
 fi
 
 cd "$REL"
+LR=false
+if [ "$KIND" = rust ] && `+isLaravelRust+`; then LR=true; fi
 
 # .env: one shared copy, created on the first deploy.
 if [ ! -f "$SH/.env" ]; then
     if [ -f .env.example ]; then
         echo "Creating .env from .env.example"
         cp .env.example "$SH/.env"
-        if [ "$KIND" = laravel ]; then
+        if [ "$KIND" = laravel ] || [ "$LR" = true ]; then
             sed -i -e 's|^APP_ENV=.*|APP_ENV=production|' \
                    -e 's|^APP_DEBUG=.*|APP_DEBUG=false|' \
                    -e 's|^APP_URL=.*|APP_URL=http://%[3]s|' "$SH/.env"
@@ -388,6 +395,27 @@ if [ ! -f "$SH/.env" ]; then
 fi
 [ -f "$SH/.env" ] && chmod 640 "$SH/.env"
 if [ -f "$SH/.env" ]; then rm -f .env && ln -s "$SH/.env" .env; fi
+
+if [ "$KIND" = rust ]; then
+    # Laravel Rust: an app key on the first deploy (base64:, 32 random bytes).
+    if [ "$LR" = true ] && ! grep -q '^APP_KEY=..' "$SH/.env"; then
+        echo "Generating APP_KEY"
+        KEY="base64:$(head -c 32 /dev/urandom | base64 -w0)"
+        if grep -q '^APP_KEY=' "$SH/.env"; then
+            sed -i "s|^APP_KEY=.*|APP_KEY=$KEY|" "$SH/.env"
+        else
+            printf '\nAPP_KEY=%%s\n' "$KEY" >> "$SH/.env"
+        fi
+    fi
+    # storage/ (uploads, logs, a SQLite database) is shared across releases.
+    if [ "$LR" = true ] || [ -d storage ]; then
+        if [ ! -d "$SH/storage" ]; then
+            if [ -d storage ]; then cp -a storage "$SH/storage"; else mkdir -p "$SH/storage"; fi
+        fi
+        mkdir -p "$SH/storage/app" "$SH/storage/logs"
+        rm -rf storage && ln -s "$SH/storage" storage
+    fi
+fi
 
 # Django's default SQLite database (BASE_DIR / "db.sqlite3") lives in shared/
 # so it survives deploys, unless the repository ships its own.
@@ -452,6 +480,14 @@ echo "OK"`, q(dir), q(rel), site.Domain, kind)
 		if err := d.EnsurePython(ctx, w, site.PythonVersion); err != nil {
 			return err
 		}
+	case site.IsRust():
+		if err := d.EnsureRust(ctx, w); err != nil {
+			return err
+		}
+	case site.IsGo():
+		if err := d.EnsureGo(ctx, w); err != nil {
+			return err
+		}
 	case site.NodeVersion == "":
 		return fmt.Errorf("choose a Node.js version for this site (Runtime card)")
 	}
@@ -480,10 +516,13 @@ echo "OK"`, q(dir), q(rel), site.Domain, kind)
 	if site.IsPython() {
 		banner += `echo "Using $(uv --version) with Python $(uv python find "$SKIFF_PYTHON")"` + "\n"
 	}
+	if site.IsRust() {
+		banner += `echo "Using $(rustc --version)"` + "\n"
+	}
 	if site.NodeVersion != "" {
 		banner += `if command -v node >/dev/null 2>&1; then echo "Using Node.js $(node -v)"; fi` + "\n"
 	}
-	script := "set -eo pipefail\n" + withPython(site, withPHP(site.PHPVersion, withNode(site.NodeVersion, banner+site.DeployScript)))
+	script := "set -eo pipefail\n" + withGo(site, withRust(site, withPython(site, withPHP(site.PHPVersion, withNode(site.NodeVersion, banner+site.DeployScript)))))
 	if err := d.Exec.Run(ctx, script, executor.Options{User: SiteUser, Dir: rel, Env: env}, w); err != nil {
 		return fmt.Errorf("deploy script: %w", err)
 	}
@@ -602,6 +641,11 @@ if [ -f bootstrap/cache/config.php ]; then php artisan config:cache; fi`, shell.
 	case site.HasApp():
 		if err := d.StartApp(ctx, w, site); err != nil {
 			return err
+		}
+		if site.IsRust() {
+			if err := d.RefreshRustQueue(ctx, w, site); err != nil {
+				return err
+			}
 		}
 	case site.IsLaravel():
 		step(w, "Reloading PHP-FPM")

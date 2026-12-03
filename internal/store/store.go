@@ -428,6 +428,8 @@ const (
 	KindNode    = "node"   // a Node.js server (Next.js, Nuxt, Express…) behind Nginx
 	KindStatic  = "static" // built files served by Nginx (Vite SPA, Astro…)
 	KindPython  = "python" // a Python app server (Django, FastAPI, Flask…) behind Nginx
+	KindRust    = "rust"   // a compiled Rust server (Laravel Rust, Axum, Actix…) behind Nginx
+	KindGo      = "go"     // a compiled Go server (net/http, Gin, Echo, Fiber…) behind Nginx
 )
 
 // EnvProduction is the environment of every site that isn't another site's
@@ -470,7 +472,7 @@ type Site struct {
 	HookID       int64  // GitHub's id for the webhook, to remove it later
 	HTTPS        bool   // a Let's Encrypt certificate is installed
 
-	Kind          string // KindLaravel, KindNode, KindStatic or KindPython
+	Kind          string // KindLaravel, KindNode, KindStatic, KindPython, KindRust or KindGo
 	StartCommand  string // Node/Python apps: how to start the server, e.g. "npm run start"
 	Port          int    // Node/Python apps: local port the app listens on
 	OutputDir     string // static sites: build output served by Nginx, e.g. "dist"
@@ -619,6 +621,8 @@ func (x Site) IsLaravel() bool { return x.Kind == "" || x.Kind == KindLaravel }
 func (x Site) IsNode() bool    { return x.Kind == KindNode }
 func (x Site) IsStatic() bool  { return x.Kind == KindStatic }
 func (x Site) IsPython() bool  { return x.Kind == KindPython }
+func (x Site) IsRust() bool    { return x.Kind == KindRust }
+func (x Site) IsGo() bool      { return x.Kind == KindGo }
 
 // IsProduction reports whether this is a production site rather than one of
 // its other environments.
@@ -649,9 +653,16 @@ func (x Site) EnvName() string {
 	return x.Environment
 }
 
-// HasApp reports whether the site runs its own server process (Node or
-// Python) that Nginx proxies to.
-func (x Site) HasApp() bool { return x.IsNode() || x.IsPython() }
+// HasApp reports whether the site runs its own server process (Node, Python,
+// Rust or Go) that Nginx proxies to.
+func (x Site) HasApp() bool { return x.IsNode() || x.IsPython() || x.IsRust() || x.IsGo() }
+
+// Compiled reports whether deploys compile the app to a binary, bin/app.
+func (x Site) Compiled() bool { return x.IsRust() || x.IsGo() }
+
+// HasQueue reports whether the site can run queue workers and a scheduler:
+// Laravel, and Rust apps (Laravel Rust's queue:work and schedule:run).
+func (x Site) HasQueue() bool { return x.IsLaravel() || x.IsRust() }
 
 // KindLabel is the human name of the site's project type.
 func (x Site) KindLabel() string {
@@ -662,6 +673,10 @@ func (x Site) KindLabel() string {
 		return "Static site"
 	case KindPython:
 		return "Python app"
+	case KindRust:
+		return "Rust app"
+	case KindGo:
+		return "Go app"
 	}
 	return "Laravel"
 }

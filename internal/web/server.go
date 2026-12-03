@@ -234,6 +234,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /repos", s.auth(s.reposPage))
 
 	m.HandleFunc("GET /sites/new", s.auth(s.newSitePage))
+	m.HandleFunc("GET /sites/detect", s.auth(s.detectFramework))
 	m.HandleFunc("POST /sites", s.auth(s.createSite))
 	m.HandleFunc("GET /sites/{id}", s.auth(s.sitePage))
 	m.HandleFunc("GET /sites/{id}/deployments", s.auth(s.siteDeploymentsPage))

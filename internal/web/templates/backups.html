@@ -127,7 +127,7 @@
       <label class="check">
         <input type="checkbox" name="before_deploy" value="1" {{if $d.Settings.BeforeDeploy}}checked{{end}}>
         <span>Back up before each deploy
-          <span class="field-hint">Laravel and Python sites' databases are backed up before migrations run; if the backup fails, the deploy stops. The last 3 are kept.</span>
+          <span class="field-hint">Laravel, Python, Rust and Go sites' databases are backed up before the deploy script runs; if the backup fails, the deploy stops. The last 3 are kept.</span>
         </span>
       </label>
     </div>

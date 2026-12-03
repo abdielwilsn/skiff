@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -290,5 +291,97 @@ func TestCreatePythonSite(t *testing.T) {
 	s.siteProcessesPage(w, r, store.Session{Username: "admin"})
 	if body := w.Body.String(); !strings.Contains(body, "ALLOWED_HOSTS") || !strings.Contains(body, `name="start_command"`) {
 		t.Error("Python site's Processes page should have the start command and Django hints")
+	}
+}
+
+func TestCreateRustSite(t *testing.T) {
+	s := newTestServer(t)
+	form := url.Values{"repo": {"o/rs"}, "branch": {"main"}, "domain": {"rs.example.com"}, "node": {"24"}, "framework": {"laravel-rust"}}
+	if w := postNewSite(s, form); w.Code != http.StatusSeeOther {
+		t.Fatalf("laravel rust: %d %s", w.Code, w.Body.String())
+	}
+	sites, _ := s.st.Sites()
+	var rs store.Site
+	for _, x := range sites {
+		if x.Domain == "rs.example.com" {
+			rs = x
+		}
+	}
+	if rs.Kind != store.KindRust || rs.StartCommand != "bin/app" || rs.NodeVersion != "24" || int64(rs.Port) != store.AppPortBase+rs.ID ||
+		!strings.Contains(rs.DeployScript, "cargo build --release") || rs.KindLabel() != "Rust app" {
+		t.Errorf("laravel rust site = %+v", rs)
+	}
+	noNode := url.Values{"repo": {"o/x"}, "branch": {"main"}, "domain": {"x.example.com"}, "node": {""}, "framework": {"laravel-rust"}}
+	if w := postNewSite(s, noNode); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("Laravel Rust without Node.js accepted: %d", w.Code)
+	}
+	plain := url.Values{"repo": {"o/ax"}, "branch": {"main"}, "domain": {"ax.example.com"}, "node": {""}, "framework": {"rust"}}
+	if w := postNewSite(s, plain); w.Code != http.StatusSeeOther {
+		t.Errorf("plain Rust without Node.js refused: %d %s", w.Code, w.Body.String())
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.SetPathValue("id", strconv.FormatInt(rs.ID, 10))
+	w := httptest.NewRecorder()
+	s.sitePage(w, r, store.Session{Username: "admin"})
+	if body := w.Body.String(); !strings.Contains(body, "<dt>Rust</dt>") || strings.Contains(body, `name="php"`) {
+		t.Error("Rust site page should show Rust, not a PHP picker")
+	}
+	w = httptest.NewRecorder()
+	s.siteProcessesPage(w, r, store.Session{Username: "admin"})
+	body := w.Body.String()
+	for _, want := range []string{`name="start_command"`, `action="/sites/` + strconv.FormatInt(rs.ID, 10) + `/workers"`, "bin/app queue:work", "SERVER_PORT"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("Rust Processes page missing %q", want)
+		}
+	}
+
+	// Workers can be saved for a Rust site (not for a Node one).
+	pr := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(url.Values{"workers": {"2"}, "options": {"redis"}, "scheduler": {"1"}}.Encode()))
+	pr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	pr.SetPathValue("id", strconv.FormatInt(rs.ID, 10))
+	s.saveWorkers(httptest.NewRecorder(), pr, store.Session{Username: "admin"})
+	if got, _ := s.st.Site(rs.ID); got.WorkerCount != 2 || !got.Scheduler {
+		t.Errorf("Rust workers not saved: %+v", got)
+	}
+}
+
+func TestDetectEndpointInDryRun(t *testing.T) {
+	s := newTestServer(t)
+	r := httptest.NewRequest(http.MethodGet, "/sites/detect?repo=o/rs&branch=main", nil)
+	w := httptest.NewRecorder()
+	s.detectFramework(w, r, store.Session{Username: "admin"})
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != "{}" || w.Header().Get("Content-Type") != "application/json" {
+		t.Errorf("detect = %d %q", w.Code, w.Body.String())
+	}
+}
+
+func TestCreateGoSite(t *testing.T) {
+	s := newTestServer(t)
+	form := url.Values{"repo": {"o/api"}, "branch": {"main"}, "domain": {"api.example.com"}, "node": {""}, "framework": {"go"}}
+	if w := postNewSite(s, form); w.Code != http.StatusSeeOther {
+		t.Fatalf("go: %d %s", w.Code, w.Body.String())
+	}
+	sites, _ := s.st.Sites()
+	var g store.Site
+	for _, x := range sites {
+		if x.Domain == "api.example.com" {
+			g = x
+		}
+	}
+	if g.Kind != store.KindGo || g.StartCommand != "bin/app" || g.NodeVersion != "" || !strings.Contains(g.DeployScript, "go build") {
+		t.Errorf("go site = %+v", g)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.SetPathValue("id", strconv.FormatInt(g.ID, 10))
+	w := httptest.NewRecorder()
+	s.sitePage(w, r, store.Session{Username: "admin"})
+	if body := w.Body.String(); !strings.Contains(body, "<dt>Go</dt>") || strings.Contains(body, `name="php"`) {
+		t.Error("Go site page should show Go, not a PHP picker")
+	}
+	w = httptest.NewRecorder()
+	s.siteProcessesPage(w, r, store.Session{Username: "admin"})
+	if body := w.Body.String(); !strings.Contains(body, "GIN_MODE=release") || strings.Contains(body, `/workers"`) {
+		t.Error("Go Processes page should describe the app and have no queue workers card")
 	}
 }

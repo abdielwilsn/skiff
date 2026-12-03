@@ -280,7 +280,9 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, sess store.S
 		d.Error = fw.Name + " needs Node.js; pick a version."
 	case fw.Kind == store.KindPython && !laravel.ValidPython(d.Python):
 		d.Error = "Choose a Python version."
-	case (fw.Kind == store.KindNode || fw.Kind == store.KindPython) && !laravel.ValidStartCommand(d.StartCommand):
+	case fw.ID == "laravel-rust" && d.Node == "":
+		d.Error = "Laravel Rust builds its front end with Vite; pick a Node.js version."
+	case (fw.Kind == store.KindNode || fw.Kind == store.KindPython || fw.Kind == store.KindRust || fw.Kind == store.KindGo) && !laravel.ValidStartCommand(d.StartCommand):
 		d.Error = "Enter the command that starts your app, e.g. npm run start."
 	case fw.Kind == store.KindStatic && !laravel.ValidOutputDir(d.OutputDir):
 		d.Error = "Enter the folder your build writes to, e.g. dist (or . for the repository root)."
@@ -301,7 +303,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, sess store.S
 			Kind: fw.Kind, PythonVersion: d.Python, Redis: d.UseRedis,
 		}
 		switch fw.Kind {
-		case store.KindNode, store.KindPython:
+		case store.KindNode, store.KindPython, store.KindRust, store.KindGo:
 			site.StartCommand = d.StartCommand
 		case store.KindStatic:
 			site.OutputDir = d.OutputDir

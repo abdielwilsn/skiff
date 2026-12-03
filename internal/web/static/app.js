@@ -275,7 +275,27 @@
     };
     lastDefaults.start = (document.getElementById("start_command") || {}).value || "";
     lastDefaults.output = (document.getElementById("output_dir") || {}).value || "";
-    fw.addEventListener("change", function () { applyFramework(true); });
+    fw.addEventListener("change", function () { fw.dataset.touched = "1"; applyFramework(true); });
+    // Picking a repository asks the server what it is and preselects the
+    // framework, unless the user chose one themselves.
+    var detectHint = document.getElementById("framework-detected");
+    var detect = function () {
+      var repo = (document.getElementById("repo") || {}).value || "";
+      var branch = (document.getElementById("branch") || {}).value || "main";
+      if (!repo || fw.dataset.touched) return;
+      fetch("/sites/detect?repo=" + encodeURIComponent(repo) + "&branch=" + encodeURIComponent(branch), { credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.json() : {}; })
+        .then(function (res) {
+          if (!res.framework || fw.dataset.touched) return;
+          fw.value = res.framework;
+          applyFramework(true);
+          if (detectHint) { detectHint.textContent = "Detected " + res.name + " from the repository."; detectHint.hidden = false; }
+        })
+        .catch(function () {});
+    };
+    var repoInput = document.getElementById("repo");
+    if (repoInput) repoInput.addEventListener("change", detect);
+    document.addEventListener("skiff:repo-picked", detect);
     var dbSel = document.getElementById("database");
     if (dbSel) dbSel.addEventListener("change", function () { dbSel.dataset.touched = "1"; });
     applyFramework(false);
@@ -304,6 +324,7 @@
       if (!opt || !opt.value) return;
       document.getElementById("repo").value = opt.value;
       document.getElementById("branch").value = opt.getAttribute("data-branch") || "main";
+      document.dispatchEvent(new Event("skiff:repo-picked"));
     });
   }
 })();

@@ -3,7 +3,7 @@
 <div class="page-head">
   <div>
     <h1>New site</h1>
-    <p class="page-sub">Deploy a Laravel, JavaScript or Python app from GitHub. Skiff clones it, installs dependencies, builds it and serves it.</p>
+    <p class="page-sub">Deploy a Laravel, JavaScript, Python, Rust or Go app from GitHub. Skiff clones it, installs dependencies, builds it and serves it.</p>
   </div>
 </div>
 
@@ -43,11 +43,11 @@
         <select name="framework" id="framework">
           {{range $d.Frameworks}}<option value="{{.ID}}" data-kind="{{.Kind}}" data-start="{{.Start}}" data-output="{{.Output}}" {{if eq .ID $d.Framework}}selected{{end}}>{{.Name}}</option>{{end}}
         </select>
-        <span class="field-hint">Sets the project type and sensible defaults; everything stays editable.</span>
+        <span class="field-hint">Sets the project type and sensible defaults; everything stays editable. <span id="framework-detected" class="text-ok" hidden></span></span>
       </label>
-      <label class="full" data-kinds="node python">Start command
+      <label class="full" data-kinds="node python rust go">Start command
         <input name="start_command" id="start_command" value="{{$d.StartCommand}}" placeholder="npm run start" spellcheck="false" autocomplete="off">
-        <span class="field-hint">Runs in the deployed release with <code>$PORT</code> and <code>$HOST</code> set; Nginx forwards your domain to it. For Django, <code>$WSGI_MODULE</code> is the folder with <code>wsgi.py</code>.</span>
+        <span class="field-hint">Runs in the deployed release with <code>$PORT</code> and <code>$HOST</code> set; Nginx forwards your domain to it. For Django, <code>$WSGI_MODULE</code> is the folder with <code>wsgi.py</code>. Rust and Go apps are compiled to <code>bin/app</code>; Rust also gets <code>SERVER_PORT</code> and <code>SERVER_HOST</code>.</span>
       </label>
       <label class="full" data-kinds="static">Output folder
         <input name="output_dir" id="output_dir" value="{{$d.OutputDir}}" placeholder="dist" spellcheck="false" autocomplete="off">
@@ -75,15 +75,15 @@
         </select>
         <span class="field-hint">Installed with <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener noreferrer">uv</a> on the first deploy; each release gets its own virtualenv.</span>
       </label>
-      <label data-kinds="laravel node static">Node.js
+      <label data-kinds="laravel node static rust go">Node.js
         <select name="node">
           {{range $d.NodeVersions}}<option value="{{.}}" {{if eq . $d.Node}}selected{{end}}>Node {{.}} (LTS)</option>{{end}}
           <option value="" {{if not $d.Node}}selected{{end}}>None</option>
         </select>
-        <span class="field-hint">Builds front-end assets, and runs Node apps. Installed on the first deploy.</span>
+        <span class="field-hint">Builds front-end assets, and runs Node apps. Installed on the first deploy. Rust and Go servers without a front end can use None.</span>
       </label>
     </div>
-    <div class="form-grid" data-kinds="laravel python node">
+    <div class="form-grid" data-kinds="laravel python node rust go">
       <label>Database
         <select name="database" id="database">
           <option value="" {{if not $d.Engine}}selected{{end}}>None (SQLite, or set in .env)</option>
@@ -100,7 +100,7 @@
     </div>
   </div>
   <div class="card-footer">
-    <span>PHP, Node.js and Python are installed on the first deploy if needed.</span>
+    <span>PHP, Node.js, Python, Rust and Go are installed on the first deploy if needed.</span>
     <div class="actions">
       <a class="btn ghost" href="/">Cancel</a>
       <button class="btn primary">{{template "i-rocket"}} Deploy</button>

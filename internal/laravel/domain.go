@@ -166,6 +166,9 @@ done
 		if err := d.StartApp(ctx, w, site); err != nil {
 			return fmt.Errorf("start the app: %w", err)
 		}
+		if err := d.RefreshRustQueue(ctx, w, site); err != nil {
+			return fmt.Errorf("queue workers/scheduler: %w", err)
+		}
 	case site.IsLaravel() && (site.WorkerCount > 0 || site.Scheduler):
 		if err := d.ApplyLaravelProcesses(ctx, w, site); err != nil {
 			return fmt.Errorf("queue workers/scheduler: %w", err)

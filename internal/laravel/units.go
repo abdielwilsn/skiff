@@ -17,7 +17,7 @@ import (
 //
 //	skiff-<domain>-worker@N.service   Laravel queue workers (N = 1..count)
 //	skiff-<domain>-schedule.timer     Laravel scheduler, every minute
-//	skiff-<domain>-app.service        Node.js or Python app server
+//	skiff-<domain>-app.service        Node.js, Python, Rust or Go app server
 //
 // All run as the site user from the live release ("current").
 
@@ -41,11 +41,26 @@ func runtimePath(site store.Site) string {
 	if site.IsPython() {
 		parts = append(parts, SitePath(site.Domain)+"/current/.venv/bin", uvDir)
 	}
+	if site.IsRust() {
+		parts = append(parts, rustBin)
+	}
+	if site.IsGo() {
+		parts = append(parts, goBin)
+	}
 	if site.NodeVersion != "" && ValidNode(site.NodeVersion) {
 		parts = append(parts, nodeDir(site.NodeVersion)+"/bin")
 	}
 	parts = append(parts, "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin")
 	return strings.Join(parts, ":")
+}
+
+// queueCommand is what runs queue:work and schedule:run for the site: PHP's
+// artisan, or a Rust app's own binary (Laravel Rust).
+func queueCommand(site store.Site) string {
+	if site.IsRust() {
+		return "$APP/" + rustBinPath
+	}
+	return "/usr/bin/env php artisan"
 }
 
 // ApplyLaravelProcesses makes the site's queue workers and scheduler match its
@@ -79,7 +94,7 @@ User=%[5]s
 Group=%[5]s
 WorkingDirectory=$APP
 Environment=PATH=%[6]s
-ExecStart=/usr/bin/env php artisan queue:work %[7]s
+ExecStart=%[9]s queue:work %[7]s
 Restart=always
 RestartSec=3
 KillSignal=SIGTERM
@@ -102,7 +117,7 @@ User=%[5]s
 Group=%[5]s
 WorkingDirectory=$APP
 Environment=PATH=%[6]s
-ExecStart=/usr/bin/env php artisan schedule:run
+ExecStart=%[9]s schedule:run
 EOF
     cat > %[3]s/$P-schedule.timer <<EOF
 # Managed by Skiff
@@ -144,11 +159,11 @@ else
 fi
 systemctl daemon-reload
 echo "Workers running: $(systemctl list-units --plain --no-legend --state=active "$P-worker@*.service" | wc -l)/$COUNT, scheduler: $(systemctl is-active "$P-schedule.timer" 2>/dev/null || true)"`,
-		p, site.Domain, unitDir, count, SiteUser, runtimePath(site), strings.TrimSpace(site.WorkerOptions), site.Scheduler)
+		p, site.Domain, unitDir, count, SiteUser, runtimePath(site), strings.TrimSpace(site.WorkerOptions), site.Scheduler, queueCommand(site))
 	return d.run(ctx, w, script, executor.Options{})
 }
 
-// StartApp writes a Node or Python app's start script and unit, (re)starts
+// StartApp writes an app's (Node, Python, Rust, Go) start script and unit, (re)starts
 // it, and waits until it answers on its port.
 func (d *Deployer) StartApp(ctx context.Context, w io.Writer, site store.Site) error {
 	if !site.HasApp() || site.Port <= 0 {
@@ -164,12 +179,21 @@ func (d *Deployer) StartApp(ctx context.Context, w io.Writer, site store.Site) e
 	if site.IsPython() {
 		runtime = fmt.Sprintf("export VIRTUAL_ENV=%s/current/.venv PYTHONUNBUFFERED=1\n", SitePath(site.Domain)) + detectWSGI
 	}
+	tail := ""
+	if site.IsRust() {
+		// Laravel Rust reads SERVER_HOST/SERVER_PORT; others usually PORT.
+		runtime = fmt.Sprintf("export APP_BASE_PATH=%s/current RUST_BACKTRACE=1\n", SitePath(site.Domain))
+		tail = "export SERVER_HOST=127.0.0.1 SERVER_PORT=$PORT\n"
+	}
+	if site.IsGo() {
+		runtime = `export GIN_MODE="${GIN_MODE:-release}"` + "\n"
+	}
 	start := fmt.Sprintf(`#!/bin/bash
 # Managed by Skiff: starts %[1]s
 export PATH=%[2]s
 %[5]sexport PORT=%[3]d HOST=127.0.0.1 HOSTNAME=127.0.0.1
-exec %[4]s
-`, site.Domain, runtimePath(site), site.Port, strings.TrimSpace(site.StartCommand), runtime)
+%[6]sexec %[4]s
+`, site.Domain, runtimePath(site), site.Port, strings.TrimSpace(site.StartCommand), runtime, tail)
 	script := locate(site.Domain) + fmt.Sprintf(`mkdir -p /usr/local/lib/skiff
 cat > %[1]s
 chmod 755 %[1]s
@@ -291,7 +315,7 @@ fi' _ "$SITE" "$APP"`, p, SiteUser)
 }
 
 // ApplyAppSettings re-applies a site's Nginx config (e.g. a static site's
-// output folder) and, for a Node or Python app, restarts it with its start command.
+// output folder) and, for an app with its own server, restarts it with its start command.
 func (d *Deployer) ApplyAppSettings(ctx context.Context, w io.Writer, site store.Site) error {
 	if err := d.configureNginx(ctx, w, site); err != nil {
 		return err

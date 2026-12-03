@@ -61,7 +61,7 @@ func (s *Server) saveAppSettings(w http.ResponseWriter, r *http.Request, _ store
 	})
 }
 
-// saveWorkers stores a Laravel site's queue workers and scheduler and applies them.
+// saveWorkers stores a Laravel (or Laravel Rust) site's queue workers and scheduler and applies them.
 func (s *Server) saveWorkers(w http.ResponseWriter, r *http.Request, _ store.Session) {
 	site, ok := s.siteFromPath(w, r)
 	if !ok {
@@ -75,8 +75,8 @@ func (s *Server) saveWorkers(w http.ResponseWriter, r *http.Request, _ store.Ses
 		redirect(w, r, s.processesURL(site)+"#workers")
 	}
 	switch {
-	case !site.IsLaravel():
-		fail("Queue workers and the scheduler are for Laravel sites.")
+	case !site.HasQueue():
+		fail("Queue workers and the scheduler are for Laravel and Laravel Rust sites.")
 		return
 	case err != nil || count < 0 || count > laravel.MaxWorkers:
 		fail("Choose between 0 and " + strconv.Itoa(laravel.MaxWorkers) + " workers.")
@@ -99,7 +99,7 @@ func (s *Server) saveWorkers(w http.ResponseWriter, r *http.Request, _ store.Ses
 	})
 }
 
-// restartProcesses restarts a Node or Python app, or a Laravel site's queue workers.
+// restartProcesses restarts an app (and a Laravel Rust app's queue), or a Laravel site's queue workers.
 func (s *Server) restartProcesses(w http.ResponseWriter, r *http.Request, _ store.Session) {
 	site, ok := s.siteFromPath(w, r)
 	if !ok {
@@ -116,7 +116,10 @@ func (s *Server) restartProcesses(w http.ResponseWriter, r *http.Request, _ stor
 	}
 	s.enqueueSiteJob(w, r, site, "restart", title, func(ctx context.Context, log io.Writer, cur store.Site) error {
 		if cur.HasApp() {
-			return s.deployer.StartApp(ctx, log, cur)
+			if err := s.deployer.StartApp(ctx, log, cur); err != nil {
+				return err
+			}
+			return s.deployer.RefreshRustQueue(ctx, log, cur)
 		}
 		return s.deployer.ApplyLaravelProcesses(ctx, log, cur)
 	})

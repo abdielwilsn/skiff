@@ -83,6 +83,14 @@
           </form>
         </dd>
         {{end}}
+        {{if $s.IsRust}}
+        <dt>Rust</dt>
+        <dd>Stable toolchain <span class="subtle">· installed on the first deploy, updated weekly</span></dd>
+        {{end}}
+        {{if $s.IsGo}}
+        <dt>Go</dt>
+        <dd>Latest stable <span class="subtle">· installed on the first deploy, updated weekly; a newer <code>go</code> line in go.mod is fetched automatically</span></dd>
+        {{end}}
         {{if $s.IsPython}}
         <dt>Python</dt>
         <dd>
@@ -101,7 +109,7 @@
             <input type="hidden" name="csrf" value="{{$csrf}}">
             <select name="node" aria-label="Node.js version">
               {{range $d.NodeVersions}}<option value="{{.}}" {{if eq . $s.NodeVersion}}selected{{end}}>Node {{.}}</option>{{end}}
-              {{if $s.IsLaravel}}<option value="" {{if not $s.NodeVersion}}selected{{end}}>None</option>{{end}}
+              {{if or $s.IsLaravel $s.Compiled}}<option value="" {{if not $s.NodeVersion}}selected{{end}}>None</option>{{end}}
             </select>
             <button class="btn small">Save</button>
           </form>

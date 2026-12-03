@@ -1,6 +1,6 @@
 # Skiff
 
-A tiny, self-hosted server panel for Laravel, JavaScript and Python apps, in the spirit of Laravel Forge.
+A tiny, self-hosted server panel for Laravel, JavaScript, Python, Rust and Go apps, in the spirit of Laravel Forge.
 Install it on a fresh Ubuntu VPS, connect GitHub, pick a repository, and Skiff
 clones it, installs dependencies, and serves it with Nginx + PHP-FPM.
 
@@ -208,6 +208,44 @@ Pick **Django**, **FastAPI**, **Flask** or **Other Python server** on
   Settings in `.env` reach the app, the deploy script and the Commands page as
   environment variables.
 
+## Rust projects
+
+Pick **Laravel Rust (beta)** or **Axum, Actix, Rocket or other Rust server**
+on **New site** (Skiff picks one for you when the repository has a
+`Cargo.toml`).
+
+- The first Rust deploy installs a C linker, `pkg-config` and OpenSSL headers,
+  then the stable toolchain with rustup (checksum-verified) into
+  `/opt/skiff/rust`, root-owned. Stable is updated at most once a week.
+- The default deploy script builds the front end (if there's a
+  `package.json`), runs `cargo build --release` (`--locked` with a
+  `Cargo.lock`) and copies the binary to `bin/app`. Each site keeps its
+  `target/` between deploys (`shared/.cargo-target`), so only what changed is
+  recompiled; compile jobs are limited by free memory.
+- The app runs as a systemd service with `PORT`/`SERVER_PORT`,
+  `HOST`/`SERVER_HOST=127.0.0.1` and the site's `.env`. Nginx serves
+  `/build/` (Vite's assets in `public/build`) and proxies the rest.
+- **Laravel Rust**: `.env` gets production settings and an `APP_KEY` on the
+  first deploy, `bin/app migrate --force` runs before the release goes live,
+  `storage/` is shared, and the Processes page runs `bin/app queue:work`
+  workers and `bin/app schedule:run` every minute (with `schedule:interrupt`
+  after each deploy).
+
+## Go projects
+
+Pick **Go** on **New site** (or let Skiff spot the `go.mod`).
+
+- The first Go deploy installs the latest stable Go into `/opt/skiff/go`,
+  checksum-verified against go.dev's release list (or its official mirror,
+  golang.google.cn), and checks for a newer one at most once a week. A
+  `go.mod` that needs a newer Go gets it through `GOTOOLCHAIN=auto`.
+- The default deploy script builds the front end (if any), finds the main
+  package (the repository root, or the first under `cmd/`; set `PKG` to
+  choose) and runs `go build -trimpath -o bin/app`. The build cache is kept
+  per site (`shared/.go-build`) and modules are shared by all sites.
+- The app runs as a systemd service with `PORT`, `HOST=127.0.0.1`,
+  `GIN_MODE=release` and the site's `.env`, behind Nginx.
+
 ## Running commands
 
 Each site has a **Commands** page (in the site's sidebar) for one-off
@@ -319,7 +357,7 @@ confirm).
 ## Backups
 
 **Backups** dumps every database on the server **every night** (03:00 server
-time by default) and **before every deploy** of a Laravel or Python site, so a
+time by default) and **before every deploy** of a Laravel, Python, Rust or Go site, so a
 bad migration can be undone:
 
 - MySQL databases with `mysqldump --single-transaction` (a consistent snapshot
@@ -485,7 +523,7 @@ http://localhost:8081.)
 cmd/skiff            CLI entry point (serve, reset-admin, version)
 internal/executor    Executor interface: Local runs bash on this box; DryRun prints.
                      A future SSH/agent executor lets one panel manage many servers.
-internal/laravel     Provisioning, Nginx templates, deploy pipeline, PHP/Node/Python runtimes,
+internal/laravel     Provisioning, Nginx templates, deploy pipeline, PHP/Node/Python/Rust/Go runtimes,
                      HTTPS (certbot), panel reverse proxy, MySQL, PostgreSQL, Redis,
                      backups, server health
 internal/github      OAuth flow, repo listing, token-in-env git auth

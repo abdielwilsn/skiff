@@ -36,6 +36,24 @@ var pythonCommandPresets = []commandPreset{
 	{"Disk usage", "du -sh . .venv 2>/dev/null", false},
 }
 
+var rustCommandPresets = []commandPreset{
+	{"Rust version", "rustc --version && cargo --version", false},
+	{"Laravel Rust: migrate", "bin/app migrate --force", false},
+	{"Laravel Rust: commands", "bin/app list", false},
+	{"Laravel Rust: routes", "bin/app route:list", false},
+	{"Outdated crates", "cargo update --dry-run --verbose 2>&1 | tail -n 40", false},
+	{"Disk usage", "du -sh bin/app \"$CARGO_TARGET_DIR\" \"$CARGO_HOME\" 2>/dev/null", false},
+	{"Clear the build cache", "cargo clean", false},
+}
+
+var goCommandPresets = []commandPreset{
+	{"Go version", "go version", false},
+	{"Modules", "go list -m all", false},
+	{"Outdated modules", "go list -u -m all 2>/dev/null | grep '\\[' || echo 'Everything is up to date.'", false},
+	{"Disk usage", "du -sh bin/app \"$GOCACHE\" \"$GOPATH\" 2>/dev/null", false},
+	{"Clear the build cache", "go clean -cache", false},
+}
+
 // presetsFor returns the one-click commands for a site's project type.
 func presetsFor(site store.Site) []commandPreset {
 	switch {
@@ -43,6 +61,10 @@ func presetsFor(site store.Site) []commandPreset {
 		return commandPresets
 	case site.IsPython():
 		return pythonCommandPresets
+	case site.IsRust():
+		return rustCommandPresets
+	case site.IsGo():
+		return goCommandPresets
 	}
 	return jsCommandPresets
 }

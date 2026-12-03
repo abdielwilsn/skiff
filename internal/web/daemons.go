@@ -229,7 +229,7 @@ func (s *Server) restartForEnv(ctx context.Context, log io.Writer, cur store.Sit
 			return err
 		}
 	}
-	if cur.IsLaravel() && (cur.WorkerCount > 0 || cur.Scheduler) {
+	if cur.HasQueue() && (cur.WorkerCount > 0 || cur.Scheduler) {
 		if err := s.deployer.ApplyLaravelProcesses(ctx, log, cur); err != nil {
 			return err
 		}

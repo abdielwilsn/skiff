@@ -42,6 +42,8 @@ var paletteDocs = []struct{ path, title, words string }{
 	{"/laravel", "Laravel and PHP", "queue horizon scheduler octane reverb scout"},
 	{"/javascript", "JavaScript apps and static sites", "node next nuxt vite"},
 	{"/python", "Python apps", "django fastapi flask celery"},
+	{"/rust", "Rust and Laravel Rust apps", "rust cargo axum actix rocket laravel rust binary compile"},
+	{"/go", "Go apps", "go golang gin echo fiber chi binary compile"},
 	{"/databases", "Databases, Redis and search", "mysql postgres meilisearch typesense"},
 	{"/backups", "Backups and restores", "s3 restore nightly"},
 	{"/importing", "Importing a database", "phpmyadmin dump sql upload"},
@@ -82,7 +84,7 @@ func (s *Server) paletteItems(p page) []paletteItem {
 			{"Delete site", "/settings#danger", "i-x", "delete remove destroy site"},
 		}
 		if x.HasApp() {
-			pages = append(pages, struct{ title, path, icon, words string }{"App process", "/processes#app", "i-cpu", "start command restart app server port"})
+			pages = append(pages, struct{ title, path, icon, words string }{"App process", "/processes#app", "i-cpu", "start command restart app server port binary"})
 		}
 		if x.IsLaravel() {
 			pages = append(pages,

@@ -41,6 +41,6 @@ func (d *Deployer) RunCommand(ctx context.Context, w io.Writer, site store.Site,
 		command = "if [ -f .env ]; then set -a; . ./.env; set +a; fi\n" + command
 	}
 	script := locate(site.Domain) + "cd \"$APP\" 2>/dev/null || { echo \"The site hasn't been deployed yet.\" >&2; exit 1; }\nset -eo pipefail\n" +
-		withPython(site, withPHP(site.PHPVersion, withNode(site.NodeVersion, command)))
+		withGo(site, withRust(site, withPython(site, withPHP(site.PHPVersion, withNode(site.NodeVersion, command)))))
 	return d.Exec.Run(ctx, script, executor.Options{User: SiteUser, Env: env, Stdin: strings.NewReader("")}, w)
 }

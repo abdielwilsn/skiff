@@ -95,7 +95,9 @@ func call(ctx context.Context, method, token, path string, body, v any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" { // public repositories can be read without one
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "skiff-panel")
@@ -164,6 +166,42 @@ func ListRepos(ctx context.Context, token string) ([]Repo, error) {
 		}
 	}
 	return all, nil
+}
+
+// RootFiles lists the names of the files and folders at the top of the
+// repository at ref (a branch, tag or commit).
+func RootFiles(ctx context.Context, token, repo, ref string) ([]string, error) {
+	var items []struct {
+		Name string `json:"name"`
+	}
+	if err := get(ctx, token, "/repos/"+repo+"/contents?ref="+url.QueryEscape(ref), &items); err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(items))
+	for _, it := range items {
+		names = append(names, it.Name)
+	}
+	return names, nil
+}
+
+// FileText returns a small file from the repository at ref (up to 1 MB,
+// GitHub's limit for this API).
+func FileText(ctx context.Context, token, repo, ref, path string) (string, error) {
+	var f struct {
+		Content  string `json:"content"`
+		Encoding string `json:"encoding"`
+	}
+	if err := get(ctx, token, "/repos/"+repo+"/contents/"+path+"?ref="+url.QueryEscape(ref), &f); err != nil {
+		return "", err
+	}
+	if f.Encoding != "base64" {
+		return f.Content, nil
+	}
+	b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(f.Content, "\n", ""))
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 func CloneURL(repo string) string { return "https://github.com/" + repo + ".git" }

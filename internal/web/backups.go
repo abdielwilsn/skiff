@@ -180,7 +180,7 @@ func (s *Server) backupSources(ctx context.Context, only *store.Site) ([]backupS
 	bySite := map[string]store.Site{}
 	var domains []string
 	for _, site := range sites {
-		if site.DeployedAt == nil || !(site.IsLaravel() || site.IsPython()) {
+		if site.DeployedAt == nil || !(site.IsLaravel() || site.IsPython() || site.Compiled()) {
 			continue
 		}
 		if only != nil && site.ID != only.ID {
@@ -360,7 +360,7 @@ func (s *Server) backupAll(ctx context.Context, w io.Writer, reason string) erro
 // backupBeforeDeploy backs up a site's databases right before its deploy
 // (and its migrations) runs. A failure stops the deploy.
 func (s *Server) backupBeforeDeploy(ctx context.Context, w io.Writer, site store.Site) error {
-	if site.DeployedAt == nil || !(site.IsLaravel() || site.IsPython()) || !s.backupSettings().BeforeDeploy {
+	if site.DeployedAt == nil || !(site.IsLaravel() || site.IsPython() || site.Compiled()) || !s.backupSettings().BeforeDeploy {
 		return nil
 	}
 	srcs, err := s.backupSources(ctx, &site)
@@ -429,7 +429,7 @@ func (s *Server) hasBackupCandidates() bool {
 	}
 	sites, _ := s.st.Sites()
 	for _, site := range sites {
-		if site.DeployedAt != nil && (site.IsLaravel() || site.IsPython()) {
+		if site.DeployedAt != nil && (site.IsLaravel() || site.IsPython() || site.Compiled()) {
 			return true
 		}
 	}
@@ -683,7 +683,10 @@ func (s *Server) restore(ctx context.Context, w io.Writer, src backupSource, b s
 		if site, err := s.st.Site(*src.SiteID); err == nil && site.DeployedAt != nil {
 			switch {
 			case site.HasApp():
-				return s.deployer.StartApp(ctx, w, site)
+				if err := s.deployer.StartApp(ctx, w, site); err != nil {
+					return err
+				}
+				return s.deployer.RefreshRustQueue(ctx, w, site)
 			case site.IsLaravel() && (site.WorkerCount > 0 || site.Scheduler):
 				return s.deployer.ApplyLaravelProcesses(ctx, w, site)
 			}

@@ -263,6 +263,10 @@ echo "DB_CONNECTION=%[1]s, DB_DATABASE=%[3]s, DB_USERNAME=%[4]s"
 		keys = fmt.Sprintf(`set_env DATABASE_URL "%[1]s://%[3]s:$SKIFF_DB_PASSWORD@127.0.0.1:%[2]s/%[4]s"
 echo "DATABASE_URL=%[1]s://%[3]s:…@127.0.0.1:%[2]s/%[4]s"
 `, scheme, port, spec.User, spec.Name)
+		if site.IsRust() {
+			// Laravel Rust picks its driver with DB_CONNECTION too.
+			keys = "set_env DB_CONNECTION " + scheme + "\n" + keys
+		}
 	}
 	script := locate(site.Domain) + setEnvFn + keys + configCache
 	// The password is passed in the environment, not the script, so it isn't logged.

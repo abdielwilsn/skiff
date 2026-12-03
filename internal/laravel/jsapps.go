@@ -11,8 +11,8 @@ import (
 // fills in sensible defaults, which stay editable.
 type Framework struct {
 	ID, Name string
-	Kind     string // store.KindLaravel, KindNode, KindStatic or KindPython
-	Start    string // Node/Python apps: start command
+	Kind     string // store.KindLaravel, KindNode, KindStatic, KindPython, KindRust or KindGo
+	Start    string // Node/Python/Rust apps: start command
 	Output   string // static sites: build output folder
 	Server   string // Python apps: app server package the deploy script installs
 }
@@ -35,6 +35,9 @@ var Frameworks = []Framework{
 	{"fastapi", "FastAPI", store.KindPython, `uvicorn main:app --host "$HOST" --port "$PORT" --workers 2`, "", "uvicorn"},
 	{"flask", "Flask", store.KindPython, `gunicorn app:app --bind "$HOST:$PORT" --workers 2 --access-logfile -`, "", "gunicorn"},
 	{"python", "Other Python server", store.KindPython, "python main.py", "", ""},
+	{"laravel-rust", "Laravel Rust (beta)", store.KindRust, rustBinPath, "", ""},
+	{"rust", "Axum, Actix, Rocket or other Rust server", store.KindRust, rustBinPath, "", ""},
+	{"go", "Go: net/http, Gin, Echo, Fiber, Chi…", store.KindGo, rustBinPath, "", ""},
 }
 
 // FrameworkByID returns the preset with this id, or the Laravel one.
@@ -84,6 +87,10 @@ func DefaultDeployScriptFor(kind string) string {
 		return DefaultJSDeployScript
 	case store.KindPython:
 		return pythonDeployScript("")
+	case store.KindRust:
+		return DefaultRustDeployScript
+	case store.KindGo:
+		return DefaultGoDeployScript
 	}
 	return DefaultDeployScript
 }
