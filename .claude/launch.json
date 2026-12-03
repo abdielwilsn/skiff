@@ -1,0 +1,33 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "website",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--prefix",
+        "website",
+        "astro",
+        "preview",
+        "--root",
+        "website",
+        "--port",
+        "4329"
+      ],
+      "port": 4329
+    },
+    {
+      "name": "panel",
+      "runtimeExecutable": "dist/skiff-darwin-dev",
+      "runtimeArgs": [
+        "serve",
+        "--dry-run",
+        "--addr",
+        "127.0.0.1:8091",
+        "--data",
+        "/private/tmp/claude-501/-Users-abdiel-Library-Application-Support-Claude-scratch-workspaces-a1387c52-3303-440f-972c-57cabd0692b5-7f1e23dc-d7e8-4e2e-aed0-93917b7362db-scratch-2026-11-16-a40384/71f8d282-6578-48e4-b651-6bd570a3b9cb/scratchpad/uidata"
+      ],
+      "port": 8091
+    }
+  ]
+}
