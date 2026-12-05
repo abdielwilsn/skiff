@@ -1,5 +1,5 @@
-// Command skiff is a tiny self-hosted server panel for deploying Laravel apps
-// from GitHub.
+// Command skiff is a tiny self-hosted server panel for deploying Laravel,
+// JavaScript, Python, Rust and Go apps from GitHub.
 package main
 
 import (
@@ -29,7 +29,8 @@ import (
 
 var version = "dev"
 
-const usage = `Skiff: a tiny self-hosted server panel for Laravel apps.
+const usage = `Skiff: a tiny self-hosted server panel for Laravel, JavaScript,
+Python, Rust and Go apps.
 
 Usage:
   skiff serve [flags]         Run the panel (default command)

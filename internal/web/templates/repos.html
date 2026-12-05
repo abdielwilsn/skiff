@@ -3,7 +3,7 @@
 <div class="page-head">
   <div>
     <h1>Repositories</h1>
-    <p class="page-sub">{{if $d.Connected}}{{len $d.Repos}} repositories from <strong>@{{$d.Login}}</strong> on GitHub.{{else}}Import a Laravel app from GitHub.{{end}}</p>
+    <p class="page-sub">{{if $d.Connected}}{{len $d.Repos}} repositories from <strong>@{{$d.Login}}</strong> on GitHub.{{else}}Import an app from GitHub: Laravel, JavaScript, Python, Rust or Go.{{end}}</p>
   </div>
   {{if $d.Connected}}<div class="actions"><a class="btn" href="/repos?refresh=1">{{template "i-refresh"}} Refresh</a></div>{{end}}
 </div>
